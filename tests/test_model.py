@@ -44,6 +44,27 @@ def test_head_scores_bfloat16_hidden_states_in_float32():
     assert torch.equal(logits, hidden.float() @ lm_head.weight[[3, 7]].float().T)
 
 
+def test_head_applies_bias_then_temperature():
+    torch.manual_seed(0)
+    weight, bias, hidden = torch.randn(4, 8), torch.randn(4), torch.randn(2, 8)
+    head = AnswerCodeHead(weight, bias, temperature=2.0)
+    assert torch.allclose(head(hidden), (hidden @ weight.T + bias) / 2)
+
+
+def test_saved_head_loads_with_its_bias_and_temperature(tmp_path):
+    torch.manual_seed(0)
+    saved = {
+        "weight": torch.randn(4, 8),
+        "bias": torch.randn(4),
+        "temperature": 1.5,
+        "lambda": 0.01,
+    }
+    torch.save(saved, tmp_path / "head.pt")
+    head = AnswerCodeHead.load(tmp_path / "head.pt")
+    hidden = torch.randn(1, 8)
+    assert torch.allclose(head(hidden), (hidden @ saved["weight"].T + saved["bias"]) / 1.5)
+
+
 def test_head_scores_only_the_question_codes_in_its_order():
     head = AnswerCodeHead(torch.randn(4, 8))
     hidden = torch.randn(1, 8)

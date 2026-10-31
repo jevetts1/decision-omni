@@ -77,10 +77,16 @@ class DecisionModel(nn.Module):
         model_id: str = DEFAULT_MODEL,
         device: str | None = None,
         dtype: torch.dtype = torch.bfloat16,
+        choice_head: str | Path | None = None,
     ) -> "DecisionModel":
+        """The frozen model with zero-shot heads, or with the choice head saved at
+        `choice_head` (from `train_choice.py`)."""
         processor = Qwen2_5OmniProcessor.from_pretrained(model_id)
         thinker = Qwen2_5OmniThinkerForConditionalGeneration.from_pretrained(model_id, dtype=dtype)
-        model = cls(thinker, processor, model_id).to(device or default_device()).eval()
+        model = cls(thinker, processor, model_id)
+        if choice_head is not None:
+            model.heads["choice"] = AnswerCodeHead.load(choice_head)
+        model = model.to(device or default_device()).eval()
         model.requires_grad_(False)
         return model
 
