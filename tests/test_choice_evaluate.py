@@ -47,6 +47,8 @@ def test_lora_head_reads_the_trained_head_and_its_vectors_folder(tmp_path):
     head = lora_head(tmp_path / "best.pt")
     assert head["weight"].shape == (26, 3) and head["temperature"] == 1.2
     assert head["vectors"] == LORA_VECTORS_DIR
+    other = lora_head(tmp_path / "best.pt", tmp_path / "vectors", "LoRA renamed + head")
+    assert other["name"] == "LoRA renamed + head" and other["vectors"] == tmp_path / "vectors"
 
 
 def test_renamed_options_are_scored_by_their_intents():

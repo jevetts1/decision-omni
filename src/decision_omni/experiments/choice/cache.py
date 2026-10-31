@@ -46,6 +46,7 @@ from .baseline import ask, audio_path, rotated, sample_questions
 QUESTIONS_DIR = SLURP_DIR / "questions"
 VECTORS_DIR = SLURP_DIR / "vectors"  # from the frozen body
 LORA_VECTORS_DIR = SLURP_DIR / "vectors_lora"  # from the body with LoRA (train_lora.py)
+LORA_RENAMED_VECTORS_DIR = SLURP_DIR / "vectors_lora_renamed"  # train_lora.py --renamed
 MODEL_DIR = "models/Qwen2.5-Omni-3B"
 TRAIN_SIZE = 20_000
 SEED = 0

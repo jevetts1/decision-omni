@@ -40,16 +40,31 @@ from ...model.prompts import CHOICE_CODES
 from ...tools.metrics import brier, calibration_error, paired_bootstrap
 from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
 from ...tools.vectors import load_vectors
-from .cache import LORA_VECTORS_DIR, VECTORS_DIR, load_questions, question_set
+from .cache import (
+    LORA_RENAMED_VECTORS_DIR,
+    LORA_VECTORS_DIR,
+    VECTORS_DIR,
+    load_questions,
+    question_set,
+)
 from .train_head import HEAD
 
 RESULTS = Path("artifacts/choice_results.json")
 RANDOM_LETTERS_HEAD = Path("artifacts/choice_head_random_letters.pt")  # trained on random letters
 LORA = Path("artifacts/lora/best.pt")  # from train_lora.py; its vectors from evaluate_lora.py
+# each LoRA run: its checkpoint, the folder of its vectors and its label
+LORA_RUNS = [
+    (LORA, LORA_VECTORS_DIR, "LoRA + head"),
+    (Path("artifacts/lora_renamed/best.pt"), LORA_RENAMED_VECTORS_DIR, "LoRA renamed + head"),
+]
 SETS = ["test", "test_rotated", "test_renamed", "iot", "length_test"]
 # the user's takes (data/own/choice.py), 4-8 options and 26; scored when a model's vectors include them
 OWN = {"own": "your takes, 4-8 options", "own_26": "your takes, 26 options"}
-PAIRED = [("LoRA + head", "trained on A, B, C"), ("trained on A, B, C", "zero-shot")]  # B against A
+PAIRED = [  # B against A
+    ("LoRA renamed + head", "LoRA + head"),
+    ("LoRA + head", "trained on A, B, C"),
+    ("trained on A, B, C", "zero-shot"),
+]
 PAIRED_SETS = ["test", "test_renamed", "iot", *OWN]
 LENGTHS = (4, 8, 16, 26)
 
@@ -75,23 +90,23 @@ def trained_head(path: Path = HEAD, label: str = "trained") -> dict:
     }
 
 
-def lora_head(path: Path = LORA) -> dict:
+def lora_head(
+    path: Path = LORA, vectors: Path = LORA_VECTORS_DIR, label: str = "LoRA + head"
+) -> dict:
     """The head trained with LoRA, read with the vectors the LoRA body gave (evaluate_lora.py)."""
     saved = torch.load(path)
     return {
-        "name": "LoRA + head",
+        "name": label,
         "weight": saved["trainable"]["heads.choice.weight"].numpy(),
         "bias": saved["trainable"]["heads.choice.bias"].numpy(),
         "temperature": saved["temperature"],
-        "vectors": LORA_VECTORS_DIR,
+        "vectors": vectors,
     }
 
 
-def lora_ready() -> bool:
+def lora_ready(path: Path = LORA, vectors: Path = LORA_VECTORS_DIR) -> bool:
     """A finished LoRA run (with its temperature) whose test vectors are cached."""
-    return (
-        LORA.exists() and "temperature" in torch.load(LORA) and (LORA_VECTORS_DIR / "test").exists()
-    )
+    return path.exists() and "temperature" in torch.load(path) and (vectors / "test").exists()
 
 
 def answer(head: dict, hidden: np.ndarray, rows: list[dict]) -> list[dict]:
@@ -307,7 +322,7 @@ def main() -> None:
     heads = [zero_shot_head()] + [
         trained_head(path, label) for path, label in trained if path.exists()
     ]
-    heads += [lora_head()] if lora_ready() else []
+    heads += [lora_head(*run) for run in LORA_RUNS if lora_ready(*run[:2])]
     outs, results = {}, {}
     for head in heads:
         root = head.get("vectors", VECTORS_DIR)
