@@ -20,6 +20,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from ...data.slurp.questions import option_intents
 from ...model.decision_model import DecisionModel, load_audio
 from ...model.lora import ATTENTION, FEED_FORWARD, add_lora
 from ...model.prompts import CHOICE_CODES
@@ -53,7 +54,7 @@ def question_loss(model: DecisionModel, row: dict) -> tuple[torch.Tensor, torch.
     """Cross-entropy over the question's own letters, and the hidden state the head read."""
     hidden = model.body(**question_inputs(model, row)).last_hidden_state[:, -1]
     codes = [CHOICE_CODES.index(letter) for letter in row["letters"]]
-    answer = list(row["question"]["criteria"]).index(row["answer"])
+    answer = option_intents(row).index(row["answer"])
     target = torch.tensor([answer], device=hidden.device)
     return F.cross_entropy(model.heads["choice"](hidden, codes), target), hidden
 

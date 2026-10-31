@@ -11,6 +11,8 @@ Sets, built from data/slurp/questions/ by `question_set`:
 - devel: every devel question;
 - test, test_rotated: the 500 baseline test questions (`baseline.sample_questions()`), as
   generated and with their intents rotated one place;
+- test_renamed: the same 500 questions with their options renamed using only the names held out
+  of training (`slurp.names`);
 - iot: every test question about a recording from the held-out scenario;
 - length_test: the 500 baseline recordings with 4, 8, 16 and 26 options, and with 8 under random
   letters.
@@ -34,6 +36,7 @@ import torch
 from ...data.own.choice import OUT as OWN_QUESTIONS
 from ...data.own.choice import OUT_26 as OWN_QUESTIONS_26
 from ...data.slurp.load import SLURP_DIR
+from ...data.slurp.names import renamed
 from ...data.slurp.questions import HELD_OUT_SCENARIO, scenario
 from ...model.decision_model import DecisionModel, load_audio
 from ...model.schema import parse_question
@@ -46,7 +49,7 @@ LORA_VECTORS_DIR = SLURP_DIR / "vectors_lora"  # from the body with LoRA (train_
 MODEL_DIR = "models/Qwen2.5-Omni-3B"
 TRAIN_SIZE = 20_000
 SEED = 0
-SETS = ["test", "test_rotated", "length_test", "iot", "devel", "train"]
+SETS = ["test", "test_rotated", "test_renamed", "length_test", "iot", "devel", "train"]
 CHECKED = 20  # test questions compared with decide()
 
 
@@ -80,6 +83,8 @@ def question_set(name: str) -> list[dict]:
             return sample_questions()
         case "test_rotated":
             return [{**row, "question": rotated(row["question"])} for row in sample_questions()]
+        case "test_renamed":
+            return [renamed(row, held_out=True) for row in sample_questions()]
         case "iot":
             return [
                 row

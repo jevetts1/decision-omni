@@ -47,3 +47,15 @@ def test_lora_head_reads_the_trained_head_and_its_vectors_folder(tmp_path):
     head = lora_head(tmp_path / "best.pt")
     assert head["weight"].shape == (26, 3) and head["temperature"] == 1.2
     assert head["vectors"] == LORA_VECTORS_DIR
+
+
+def test_renamed_options_are_scored_by_their_intents():
+    row = {
+        **ROW,
+        "letters": ["C", "A"],
+        "question": {"criteria": {"start song": "Play a song", "nothing listed": None}},
+        "intents": ["play_music", "none_of_these"],
+    }
+    (result,) = answer(HEAD, HIDDEN, [row])
+    assert set(result["probabilities"]) == {"play_music", "none_of_these"}
+    assert result["correct"]

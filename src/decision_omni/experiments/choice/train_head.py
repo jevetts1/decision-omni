@@ -28,7 +28,7 @@ import torch
 import torch.nn.functional as F
 from matplotlib.figure import Figure
 
-from ...data.slurp.questions import RANDOM_LETTERS
+from ...data.slurp.questions import RANDOM_LETTERS, option_intents
 from ...model.decision_model import default_device, output_rows
 from ...model.prompts import CHOICE_CODES
 from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
@@ -52,7 +52,7 @@ def targets(rows: list[dict]) -> tuple[torch.Tensor, torch.Tensor]:
     for i, row in enumerate(rows):
         codes = [CHOICE_CODES.index(letter) for letter in row["letters"]]
         mask[i, codes] = True
-        answer[i] = codes[list(row["question"]["criteria"]).index(row["answer"])]
+        answer[i] = codes[option_intents(row).index(row["answer"])]
     return mask, answer
 
 

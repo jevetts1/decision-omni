@@ -129,8 +129,14 @@ def with_letters(question: dict, at_random: bool) -> dict:
     return {**question, "letters": letters}
 
 
+def option_intents(question: dict) -> list[str]:
+    """The intent behind each option, in order. A renamed question (`names.renamed`) keeps them in
+    `intents`; otherwise each option is named by its intent."""
+    return question.get("intents") or list(question["question"]["criteria"])
+
+
 def answer_letter(question: dict) -> str:
-    return question["letters"][list(question["question"]["criteria"]).index(question["answer"])]
+    return question["letters"][option_intents(question).index(question["answer"])]
 
 
 def length_test(test_rows: list[dict], weights: dict[str, int]) -> list[dict]:
@@ -147,7 +153,7 @@ def answer_rates(questions: list[dict]) -> dict[str, float]:
     """For each intent, how often it is the answer when it is shown."""
     shown, right = Counter(), Counter()
     for q in questions:
-        for name in q["question"]["criteria"]:
+        for name in option_intents(q):
             shown[name] += 1
             right[name] += name == q["answer"]
     return {name: right[name] / shown[name] for name in shown}
@@ -161,7 +167,7 @@ def blind_baselines(
     from option names alone."""
 
     def options(q):
-        return [name for name in q["question"]["criteria"] if name != NONE]
+        return [name for name in option_intents(q) if name != NONE]
 
     def crowded_scenario(q):
         counts = Counter(scenario(name) for name in options(q))
@@ -188,8 +194,7 @@ def summarise(questions: list[dict], weights: dict[str, int], rates: dict[str, f
     none = sum(q["answer"] == NONE for q in questions) / len(questions)
     held_out_recordings = sum(scenario(q["intent"]) == HELD_OUT_SCENARIO for q in questions)
     held_out_options = sum(
-        any(scenario(name) == HELD_OUT_SCENARIO for name in q["question"]["criteria"])
-        for q in questions
+        any(scenario(name) == HELD_OUT_SCENARIO for name in option_intents(q)) for q in questions
     )
     print(f"  options per question: {min(n_options)}-{max(n_options)}")
     print(f"  answer is none_of_these: {none:.1%}")

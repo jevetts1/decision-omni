@@ -33,7 +33,7 @@ from ..turn.baseline import FINISHED, load_manifest
 from .cache import LORA_VECTORS_DIR, cache, check
 from .train_lora import load_lora
 
-SETS = ["test", "test_rotated", "iot", "length_test", "own", "own_26"]
+SETS = ["test", "test_rotated", "test_renamed", "iot", "length_test", "own", "own_26"]
 TURN_SETS = [
     ("Smart Turn test sample", SMART_TURN_DIR, "test_sample"),
     ("your takes, trimmed", OWN_DIR, "trimmed"),

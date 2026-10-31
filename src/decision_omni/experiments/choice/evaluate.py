@@ -8,8 +8,9 @@ the trained head from `train_head.py` goes through the same code.
 
 Reported for each head: the 500 test questions (accuracy, also when the answer is none_of_these,
 Brier score, calibration error, answers changed by rotating the options, seen and unseen speakers),
-the held-out scenario's test questions, and the length test, each next to chance and the blind
-floor (the best rule that never hears the audio, from `questions.blind_baselines`).
+the same questions with options renamed using names held out of training (`slurp.names`), the
+held-out scenario's test questions, and the length test, each next to chance and the blind floor
+(the best rule that never hears the audio, from `questions.blind_baselines`).
 
 Run from the repo root with `python -m decision_omni.experiments.choice.evaluate`. It needs no GPU.
 Results go to artifacts/choice_results.json and the length curve to
@@ -26,7 +27,13 @@ import torch
 from matplotlib.figure import Figure
 
 from ...data.own.choice import ACTIONS
-from ...data.slurp.questions import NONE, answer_rates, answer_weights, blind_baselines
+from ...data.slurp.questions import (
+    NONE,
+    answer_rates,
+    answer_weights,
+    blind_baselines,
+    option_intents,
+)
 from ...data.slurp.split import load_split
 from ...model.decision_model import output_rows
 from ...model.prompts import CHOICE_CODES
@@ -39,11 +46,11 @@ from .train_head import HEAD
 RESULTS = Path("artifacts/choice_results.json")
 RANDOM_LETTERS_HEAD = Path("artifacts/choice_head_random_letters.pt")  # trained on random letters
 LORA = Path("artifacts/lora/best.pt")  # from train_lora.py; its vectors from evaluate_lora.py
-SETS = ["test", "test_rotated", "iot", "length_test"]
+SETS = ["test", "test_rotated", "test_renamed", "iot", "length_test"]
 # the user's takes (data/own/choice.py), 4-8 options and 26; scored when a model's vectors include them
 OWN = {"own": "your takes, 4-8 options", "own_26": "your takes, 26 options"}
 PAIRED = [("LoRA + head", "trained on A, B, C"), ("trained on A, B, C", "zero-shot")]  # B against A
-PAIRED_SETS = ["test", "iot", *OWN]
+PAIRED_SETS = ["test", "test_renamed", "iot", *OWN]
 LENGTHS = (4, 8, 16, 26)
 
 
@@ -95,7 +102,7 @@ def answer(head: dict, hidden: np.ndarray, rows: list[dict]) -> list[dict]:
     for row, question_logits in zip(rows, logits):
         codes = [CHOICE_CODES.index(letter) for letter in row["letters"]]
         p = question_logits[codes].softmax(-1).tolist()
-        probabilities = dict(zip(row["question"]["criteria"], p))
+        probabilities = dict(zip(option_intents(row), p))
         top = max(probabilities, key=probabilities.get)
         results.append(
             {
@@ -149,6 +156,7 @@ def evaluate(head: dict, sets: dict, floors: tuple[dict, dict]) -> tuple[dict, d
     test, length = results["test"], results["length_test"]
     out = {
         "test": summary(test, sets["test"][1], floors),
+        "test_renamed": summary(results["test_renamed"], sets["test_renamed"][1], floors),
         "iot": summary(results["iot"], sets["iot"][1], floors),
     }
     out["test"]["changed_by_rotating"] = statistics.fmean(
@@ -193,6 +201,7 @@ def report(name: str, out: dict) -> None:
         f"seen speakers {test['seen']['accuracy']:.1%} (n {test['seen']['n']}), "
         f"unseen {test['unseen']['accuracy']:.1%} (n {test['unseen']['n']})"
     )
+    print(line("test, renamed (held out)", out["test_renamed"]))
     print(line("iot (held out), 4-8", out["iot"]))
     for n, s in out["length"].items():
         print(line(f"length test, {n} options", s))
@@ -276,6 +285,21 @@ def paired(results: dict[str, dict]) -> dict:
     return out
 
 
+def renaming(results: dict[str, dict]) -> dict:
+    """Each head's accuracy on the renamed test minus on the test: the same recordings and
+    intents, only the option names differ."""
+    out = {}
+    print("renamed test against test: accuracy difference, 95% interval")
+    for head, sets in results.items():
+        right, right_renamed = (
+            np.array([r["correct"] for r in sets[name]], float) for name in ("test", "test_renamed")
+        )
+        diff, low, high = paired_bootstrap(mean_difference(right, right_renamed), len(right))
+        out[f"{head}: test_renamed vs test"] = {"difference": diff, "low": low, "high": high}
+        print(f"  {head:28} {diff:+.1%}  [{low:+.1%}, {high:+.1%}]")
+    return out
+
+
 def main() -> None:
     floors = (answer_weights(load_split("train")), answer_rates(load_questions("train")))
     rows = {name: question_set(name) for name in SETS + list(OWN)}
@@ -298,7 +322,7 @@ def main() -> None:
     for name, out in outs.items():
         report(name, out)
     plot_lengths(outs, PLOTS / "choice_length.png")
-    outs["paired"] = paired(results)
+    outs["paired"] = {**paired(results), **renaming(results)}
     RESULTS.parent.mkdir(exist_ok=True)
     RESULTS.write_text(json.dumps(outs, indent=2))
 
