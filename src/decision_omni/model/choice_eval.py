@@ -34,6 +34,7 @@ from .prompts import CHOICE_CODES
 from .train_choice import HEAD
 
 RESULTS = Path("artifacts/choice_results.json")
+RANDOM_LETTERS_HEAD = Path("artifacts/choice_head_random_letters.pt")  # trained on random letters
 SETS = ["test", "test_rotated", "iot", "length_test"]
 LENGTHS = (4, 8, 16, 26)
 
@@ -48,10 +49,11 @@ def zero_shot_head() -> dict:
     }
 
 
-def trained_head(path: Path = HEAD) -> dict:
+def trained_head(path: Path = HEAD, label: str = "trained") -> dict:
     saved = torch.load(path)
     return {
-        "name": f"trained (λ {saved['lambda']:g}, T {saved['temperature']:.2f})",
+        "name": label,
+        "lambda": saved["lambda"],
         "weight": saved["weight"].numpy(),
         "bias": saved["bias"].numpy(),
         "temperature": saved["temperature"],
@@ -168,12 +170,12 @@ def report(name: str, out: dict) -> None:
 def plot_lengths(outs: dict[str, dict], path: Path) -> None:
     fig = Figure(figsize=(7, 4.2), facecolor=SURFACE)
     ax = fig.subplots()
-    style(ax, "Accuracy by number of options (500 test recordings)", "options")
+    style(ax, "Accuracy by number of options, letters A, B, C (500 test recordings)", "options")
     for i, (name, out) in enumerate(outs.items()):
         lengths, colour = out["length"], SERIES[i]
         accuracies = [lengths[n]["accuracy"] for n in LENGTHS]
         margins = [lengths[n]["margin"] for n in LENGTHS]
-        ax.plot(LENGTHS, accuracies, color=colour, marker="o", label=f"{name}, letters in order")
+        ax.plot(LENGTHS, accuracies, color=colour, marker="o", label=name)
         ax.fill_between(
             LENGTHS,
             np.subtract(accuracies, margins),
@@ -191,7 +193,7 @@ def plot_lengths(outs: dict[str, dict], path: Path) -> None:
             marker="s",
             markerfacecolor=SURFACE,
             linestyle="none",
-            label=f"{name}, 8 options, random letters",
+            label=f"{name}: 8 options, random letters",
         )
     lengths = next(iter(outs.values()))["length"]
     ax.plot(
@@ -207,7 +209,9 @@ def plot_lengths(outs: dict[str, dict], path: Path) -> None:
     ax.set_xticks(LENGTHS)
     ax.set_ylim(0, 1)
     ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
-    ax.legend(frameon=False, fontsize=7, labelcolor=TEXT, loc="upper right")
+    ax.legend(
+        frameon=False, fontsize=7, labelcolor=TEXT, loc="lower right", bbox_to_anchor=(1, 0.1)
+    )
     fig.tight_layout()
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150, facecolor=SURFACE)
@@ -216,8 +220,16 @@ def plot_lengths(outs: dict[str, dict], path: Path) -> None:
 def main() -> None:
     floors = (answer_weights(load_split("train")), answer_rates(load_questions("train")))
     sets = {name: (load_vectors(name, VECTORS_DIR)["hidden"], question_set(name)) for name in SETS}
-    heads = [zero_shot_head()] + ([trained_head()] if HEAD.exists() else [])
+    trained = [(RANDOM_LETTERS_HEAD, "trained on random letters"), (HEAD, "trained on A, B, C")]
+    heads = [zero_shot_head()] + [
+        trained_head(path, label) for path, label in trained if path.exists()
+    ]
     outs = {head["name"]: evaluate(head, sets, floors) for head in heads}
+    for head in heads:
+        outs[head["name"]]["head"] = {
+            "lambda": head.get("lambda"),
+            "temperature": head["temperature"],
+        }
     for name, out in outs.items():
         report(name, out)
     RESULTS.parent.mkdir(exist_ok=True)
