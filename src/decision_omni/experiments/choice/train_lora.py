@@ -12,9 +12,12 @@ the lowest devel cross-entropy (artifacts/lora/best.pt). The latest state is sav
 too, so a stopped run continues with `--resume`. At the end a temperature is fitted on the devel
 questions with the best state.
 
+With `--renamed` it trains on train_renamed and devel_renamed instead (`data/slurp/names.py`:
+75% of the options renamed) and saves to artifacts/lora_renamed/.
+
 Run from the repo root, keeping the Mac awake:
-`caffeinate -i uv run python -m decision_omni.experiments.choice.train_lora`. About 3 hours.
-Progress goes to the terminal and TensorBoard (`runs/`).
+`caffeinate -i uv run python -m decision_omni.experiments.choice.train_lora [--renamed]`. About 3
+hours, 3.5 with `--renamed`. Progress goes to the terminal and TensorBoard (`runs/`).
 """
 
 import math
@@ -34,6 +37,7 @@ from .lora_cost import question_inputs, question_loss
 from .train_head import HEAD, accuracy, cross_entropy, fit_temperature, targets
 
 OUT = Path("artifacts/lora")
+OUT_RENAMED = Path("artifacts/lora_renamed")  # trained with `--renamed`
 RANK, ALPHA = 16, 32
 TARGETS = ATTENTION + FEED_FORWARD
 LEARNING_RATE = 1e-4
@@ -114,8 +118,11 @@ def devel_scores(model: DecisionModel, rows: list[dict], devel_targets: tuple) -
     }
 
 
-def train(model, parameters, train_rows, devel_rows, writers, resume: dict | None) -> float:
-    """One pass over train_rows; returns the best devel cross-entropy."""
+def train(
+    model, parameters, train_rows, devel_rows, writers, resume: dict | None, out: Path
+) -> float:
+    """One pass over train_rows, saving checkpoints to `out`; returns the best devel
+    cross-entropy."""
     optimiser = torch.optim.AdamW(parameters, lr=LEARNING_RATE, weight_decay=0)
     total = math.ceil(len(train_rows) / ACCUMULATE)
     scheduler = torch.optim.lr_scheduler.LambdaLR(
@@ -137,14 +144,14 @@ def train(model, parameters, train_rows, devel_rows, writers, resume: dict | Non
         state = {"trainable": trainable_state(model), "seen": seen, "config": CONFIG}
         if scores["cross_entropy"] < best:
             best = scores["cross_entropy"]
-            torch.save(state, OUT / "best.pt")
+            torch.save(state, out / "best.pt")
         latest = {
             **state,
             "optimiser": optimiser.state_dict(),
             "scheduler": scheduler.state_dict(),
             "best": best,
         }
-        torch.save(latest, OUT / "latest.pt")
+        torch.save(latest, out / "latest.pt")
         print(
             f"devel at {seen:,}: cross-entropy {scores['cross_entropy']:.3f}, "
             f"accuracy {scores['accuracy']:.1%} (best {best:.3f})",
@@ -183,31 +190,33 @@ def train(model, parameters, train_rows, devel_rows, writers, resume: dict | Non
     return best
 
 
-def main(resume: bool) -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    train_rows = load_questions("train")
+def main(resume: bool, renamed: bool) -> None:
+    out, suffix = (OUT_RENAMED, "_renamed") if renamed else (OUT, "")
+    out.mkdir(parents=True, exist_ok=True)
+    train_rows = load_questions("train" + suffix)
     random.Random(SEED).shuffle(train_rows)
-    devel_rows = stratified_by_intent(load_questions("devel"), DEVEL_SIZE)
+    devel_rows = stratified_by_intent(load_questions("devel" + suffix), DEVEL_SIZE)
     model, parameters = lora_model()
-    saved = torch.load(OUT / "latest.pt") if resume else None
+    saved = torch.load(out / "latest.pt") if resume else None
     trainable = sum(p.numel() for p in parameters)
     print(
         f"{len(train_rows):,} train questions, {len(devel_rows):,} devel, "
         f"{trainable / 1e6:.1f}M trainable" + (f", resuming at {saved['seen']:,}" if saved else ""),
         flush=True,
     )
-    writers = run_writers("lora-resumed" if resume else "lora")
-    best = train(model, parameters, train_rows, devel_rows, writers, saved)
+    writers = run_writers("lora" + suffix.replace("_", "-") + ("-resumed" if resume else ""))
+    best = train(model, parameters, train_rows, devel_rows, writers, saved, out)
 
-    load_trainable(model, torch.load(OUT / "best.pt")["trainable"])
+    load_trainable(model, torch.load(out / "best.pt")["trainable"])
     devel_targets = targets(devel_rows)
     temperature = fit_temperature(choice_logits(model, devel_rows), *devel_targets)
-    best_state = torch.load(OUT / "best.pt")
-    torch.save({**best_state, "temperature": temperature}, OUT / "best.pt")
+    best_state = torch.load(out / "best.pt")
+    torch.save({**best_state, "temperature": temperature}, out / "best.pt")
     print(
         f"best devel cross-entropy {best:.3f} at {best_state['seen']:,}; temperature {temperature:.3f}"
     )
     settings = {
+        "questions": "train" + suffix,
         "targets": "attention + feed-forward",
         "rank": RANK,
         "alpha": ALPHA,
@@ -226,4 +235,4 @@ def main(resume: bool) -> None:
 
 
 if __name__ == "__main__":
-    main(resume="--resume" in sys.argv[1:])
+    main(resume="--resume" in sys.argv[1:], renamed="--renamed" in sys.argv[1:])
