@@ -1,8 +1,11 @@
 from decision_omni.data.slurp.questions import (
+    HELD_OUT_SCENARIO,
     MAX_OPTIONS,
     MIN_OPTIONS,
     NONE,
+    answer_weights,
     intent_question,
+    question_rows,
 )
 from decision_omni.model.schema import parse_question
 
@@ -33,3 +36,22 @@ def test_question_is_fixed_per_recording():
 
 def test_question_parses_as_a_choice():
     assert parse_question(QUESTIONS[0]["question"]).instructions == "What does the speaker want?"
+
+
+SPLIT_ROWS = [
+    {"intent": f"{HELD_OUT_SCENARIO}_coffee", "speaker": "FE-1"},
+    {"intent": "play_music", "speaker": "FE-1"},
+    {"intent": "play_music", "speaker": None},
+    {"intent": "general_affirm", "speaker": None},
+]
+
+
+def test_weights_count_real_recordings_outside_the_held_out_scenario():
+    assert answer_weights(SPLIT_ROWS) == {f"{HELD_OUT_SCENARIO}_coffee": 1, "play_music": 1}
+    assert answer_weights(SPLIT_ROWS, HELD_OUT_SCENARIO) == {"play_music": 1}
+
+
+def test_only_test_keeps_the_held_out_scenario_and_synthetic_recordings():
+    assert question_rows("test", SPLIT_ROWS) == SPLIT_ROWS
+    for name in ("train", "devel"):
+        assert question_rows(name, SPLIT_ROWS) == [SPLIT_ROWS[1]]
