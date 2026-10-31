@@ -1,19 +1,26 @@
 """Typed `choice` questions from SLURP split rows: what does the speaker want?
 
-Each recording gets 4-8 options: intents, shuffled, then `none_of_these` last. Intents are
-drawn in proportion to how often each is the answer in real train recordings, so answers and
-distractors come from the same distribution and the option list alone gives no hint which one
-is right. Synthetic recordings are left out of those counts: nine of their intents are never
-said by a real speaker, so as options they would never be right. In 15% of questions the right
-intent is left out and the answer is `none_of_these`. Each recording's question is seeded by its
-audio path, so it never changes.
+Each recording gets a list of intents, shuffled, then `none_of_these` last: 2-26 options in train
+and devel, so every answer code A-Z gets trained, and 4-8 in test. Intents are drawn in
+proportion to how often each is the answer in real train recordings, so answers and distractors
+come from the same distribution and the option list alone gives little hint which one is right.
+Synthetic recordings are left out of those counts: nine of their intents are never said by a
+real speaker, so as options they would never be right. In 15% of questions the right intent is
+left out and the answer is `none_of_these`.
+
+Everything is seeded by the recording's audio path. Whether the answer is `none_of_these` and
+the order its distractors are drawn in depend only on the recording, and the number of options
+has a seed of its own, so a longer list for the same recording keeps every option of a shorter
+one. The length test uses this: the 500 baseline test recordings, each asked with 4, 8, 16 and
+26 options.
 
 HELD_OUT_SCENARIO is left out of train and devel entirely, as answers and as options, to test
 whether the trained head handles intents it never saw. Test keeps every scenario. Train keeps
 real recordings only, for now.
 
 Run from the repo root with `python -m decision_omni.data.slurp.questions` after
-`decision_omni.data.slurp.split`; it writes one JSONL file per split to data/slurp/questions/.
+`decision_omni.data.slurp.split`; it writes one JSONL file per split, plus length_test.jsonl, to
+data/slurp/questions/.
 """
 
 import json
@@ -27,9 +34,12 @@ from .split import load_split
 SEED = 0
 INSTRUCTIONS = "What does the speaker want?"
 NONE = "none_of_these"
-MIN_OPTIONS, MAX_OPTIONS = 4, 8  # including none_of_these
+MAX_OPTIONS = 26  # including none_of_these; one letter code per option, A-Z
+OPTION_RANGES = {"train": (2, MAX_OPTIONS), "devel": (2, MAX_OPTIONS), "test": (4, 8)}
 NONE_RATE = 0.15
 HELD_OUT_SCENARIO = "iot"
+LENGTH_TEST_SIZE = 500  # the same recordings as model.evaluate.sample_questions()
+LENGTH_TEST_OPTIONS = (4, 8, 16, 26)
 
 
 def scenario(intent: str) -> str:
@@ -60,36 +70,62 @@ def question_rows(name: str, rows: list[dict]) -> list[dict]:
 
 
 def sample_intents(weights: dict[str, int], k: int, rng: random.Random, exclude=()) -> list[str]:
-    """k distinct intents, each drawn in proportion to its weight."""
+    """k distinct intents in the order drawn. Each draw is in proportion to weight among the
+    intents not drawn yet, so the first j of them are themselves a draw of j."""
     names = [name for name in weights if name not in exclude]
+    if k > len(names):
+        raise ValueError(f"asked for {k} intents, only {len(names)} to draw from")
     chosen = []
-    while len(chosen) < k:
+    for _ in range(k):
         pick = rng.choices(names, [weights[name] for name in names])[0]
-        if pick not in chosen:
-            chosen.append(pick)
+        names.remove(pick)
+        chosen.append(pick)
     return chosen
 
 
-def intent_question(row: dict, weights: dict[str, int]) -> dict:
+def option_count(row: dict, low: int, high: int) -> int:
+    """How many options a recording's question gets, from a seed of its own, so the range
+    changes nothing else about the question."""
+    return random.Random(f"{SEED}:{row['audio']}:options").randint(low, high)
+
+
+def intent_question(row: dict, weights: dict[str, int], n_options: int) -> dict:
+    """The recording's question with `n_options` options, none_of_these included."""
     rng = random.Random(f"{SEED}:{row['audio']}")
-    n_intents = rng.randint(MIN_OPTIONS, MAX_OPTIONS) - 1
-    if rng.random() < NONE_RATE:
-        answer = NONE
-        options = sample_intents(weights, n_intents, rng, exclude={row["intent"]})
+    answer = NONE if rng.random() < NONE_RATE else row["intent"]
+    distractors = sample_intents(weights, MAX_OPTIONS - 1, rng, exclude={row["intent"]})
+    if answer == NONE:
+        intents = distractors[: n_options - 1]
     else:
-        answer = row["intent"]
-        options = sample_intents(weights, n_intents, rng)
-        if answer not in options:
-            options[rng.randrange(n_intents)] = answer
-    rng.shuffle(options)
-    criteria = {name: None for name in options + [NONE]}
+        intents = distractors[: n_options - 2] + [answer]
+    rng.shuffle(intents)
+    criteria = {name: None for name in intents + [NONE]}
     question = {"type": "choice", "instructions": INSTRUCTIONS, "criteria": criteria}
     return {**row, "question": question, "answer": answer}
 
 
-def blind_baselines(questions: list[dict], weights: dict[str, int]) -> dict[str, float]:
+def length_test(test_rows: list[dict], weights: dict[str, int]) -> list[dict]:
+    """The baseline's test recordings, each asked once per length in LENGTH_TEST_OPTIONS."""
+    rows = random.Random(SEED).sample(test_rows, LENGTH_TEST_SIZE)
+    return [intent_question(row, weights, n) for row in rows for n in LENGTH_TEST_OPTIONS]
+
+
+def answer_rates(questions: list[dict]) -> dict[str, float]:
+    """For each intent, how often it is the answer when it is shown."""
+    shown, right = Counter(), Counter()
+    for q in questions:
+        for name in q["question"]["criteria"]:
+            shown[name] += 1
+            right[name] += name == q["answer"]
+    return {name: right[name] / shown[name] for name in shown}
+
+
+def blind_baselines(
+    questions: list[dict], weights: dict[str, int], rates: dict[str, float]
+) -> dict[str, float]:
     """Accuracy of guesses that never hear the audio. Well above chance means the option list
-    gives the answer away."""
+    gives the answer away. `rates` come from the train questions: the most a head could learn
+    from option names alone."""
 
     def options(q):
         return [name for name in q["question"]["criteria"] if name != NONE]
@@ -102,6 +138,9 @@ def blind_baselines(questions: list[dict], weights: dict[str, int]) -> dict[str,
         "chance": lambda q: None,
         "most common intent": lambda q: max(options(q), key=weights.__getitem__),
         "most common intent in the most crowded scenario": crowded_scenario,
+        "answer rate per intent, learned from train": lambda q: max(
+            options(q), key=lambda name: rates.get(name, 0)
+        ),
     }
     scores = {
         name: sum(guess(q) == q["answer"] for q in questions) / len(questions)
@@ -111,41 +150,49 @@ def blind_baselines(questions: list[dict], weights: dict[str, int]) -> dict[str,
     return scores
 
 
-def summarise(questions: list[dict], weights: dict[str, int]) -> None:
+def summarise(questions: list[dict], weights: dict[str, int], rates: dict[str, float]) -> None:
     n_options = Counter(len(q["question"]["criteria"]) for q in questions)
-    positions = Counter(
-        list(q["question"]["criteria"]).index(q["answer"]) for q in questions if q["answer"] != NONE
-    )
     none = sum(q["answer"] == NONE for q in questions) / len(questions)
     held_out_recordings = sum(scenario(q["intent"]) == HELD_OUT_SCENARIO for q in questions)
     held_out_options = sum(
         any(scenario(name) == HELD_OUT_SCENARIO for name in q["question"]["criteria"])
         for q in questions
     )
-    print(f"  options per question: {dict(sorted(n_options.items()))}")
-    print(f"  answer position (A=0), none excluded: {dict(sorted(positions.items()))}")
+    print(f"  options per question: {min(n_options)}-{max(n_options)}")
     print(f"  answer is none_of_these: {none:.1%}")
     print(
         f"  {HELD_OUT_SCENARIO} recordings: {held_out_recordings:,}; "
         f"questions with a {HELD_OUT_SCENARIO} option: {held_out_options:,}"
     )
-    for name, score in blind_baselines(questions, weights).items():
-        print(f"  blind '{name}': {score:.1%}")
+    scores = blind_baselines(questions, weights, rates)
+    print("  blind: " + ", ".join(f"{name} {score:.1%}" for name, score in scores.items()))
 
 
 def main(root: Path = SLURP_DIR) -> None:
     split = {name: load_split(name, root) for name in ("train", "devel", "test")}
     every = answer_weights(split["train"])
     seen = answer_weights(split["train"], HELD_OUT_SCENARIO)
+    weights = {"train": seen, "devel": seen, "test": every, "length_test": every}
+    questions = {
+        name: [
+            intent_question(row, weights[name], option_count(row, *OPTION_RANGES[name]))
+            for row in question_rows(name, rows)
+        ]
+        for name, rows in split.items()
+    }
+    questions["length_test"] = length_test(split["test"], every)
+    rates = answer_rates(questions["train"])
     out = root / "questions"
     out.mkdir(exist_ok=True)
-    for name, rows in split.items():
-        weights = every if name == "test" else seen
-        questions = [intent_question(row, weights) for row in question_rows(name, rows)]
-        print(f"{name}: {len(questions):,} questions")
-        summarise(questions, weights)
+    for name, rows in questions.items():
+        print(f"{name}: {len(rows):,} questions")
+        summarise(rows, weights[name], rates)
         with open(out / f"{name}.jsonl", "w") as f:
-            f.writelines(json.dumps(q, ensure_ascii=False) + "\n" for q in questions)
+            f.writelines(json.dumps(q, ensure_ascii=False) + "\n" for q in rows)
+    for n in LENGTH_TEST_OPTIONS:
+        print(f"length_test, {n} options:")
+        same_length = [q for q in questions["length_test"] if len(q["question"]["criteria"]) == n]
+        summarise(same_length, every, rates)
 
 
 if __name__ == "__main__":
