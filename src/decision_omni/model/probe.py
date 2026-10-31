@@ -68,14 +68,20 @@ def standardiser(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return mean, np.where(std > 0, std, 1)
 
 
-def noul_direction(model_dir: Path = MODEL_DIR) -> np.ndarray:
-    """w_Yes - w_No from the output layer: the zero-shot head's logit is this dotted with h."""
+def output_rows(codes: list[str], model_dir: Path = MODEL_DIR) -> np.ndarray:
+    """The output layer's rows for these single-token codes, read from the weights file without
+    loading the model: [len(codes), hidden]. They are the untrained head's weights."""
     tokenizer = AutoTokenizer.from_pretrained(model_dir)
-    ids = single_token_ids(tokenizer, NOUL_CODES)
+    ids = single_token_ids(tokenizer, codes)
     weight_map = json.loads((model_dir / "model.safetensors.index.json").read_text())["weight_map"]
     key = next(name for name in weight_map if name.endswith("lm_head.weight"))
     with safe_open(model_dir / weight_map[key], framework="pt") as f:
-        rows = f.get_slice(key)[ids].float().numpy()
+        return f.get_slice(key)[ids].float().numpy()
+
+
+def noul_direction(model_dir: Path = MODEL_DIR) -> np.ndarray:
+    """w_Yes - w_No from the output layer: the zero-shot head's logit is this dotted with h."""
+    rows = output_rows(NOUL_CODES, model_dir)
     return rows[0] - rows[1]
 
 

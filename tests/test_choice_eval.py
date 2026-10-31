@@ -1,0 +1,36 @@
+import math
+
+import numpy as np
+import pytest
+
+from decision_omni.model.choice_eval import answer
+
+WEIGHT = np.zeros((26, 3), dtype=np.float32)
+WEIGHT[0, 0] = 1.0  # A reads feature 0
+WEIGHT[2, 1] = 1.0  # C reads feature 1
+HEAD = {"weight": WEIGHT, "bias": np.zeros(26), "temperature": 1.0}
+HIDDEN = np.array([[0.0, 2.0, 0.0]], dtype=np.float32)
+ROW = {
+    "audio": "a.flac",
+    "answer": "play_music",
+    "unseen_speaker": False,
+    "question": {"criteria": {"play_music": None, "none_of_these": None}},
+}
+
+
+def test_probabilities_follow_the_question_letters_in_option_order():
+    (result,) = answer(HEAD, HIDDEN, [{**ROW, "letters": ["C", "A"]}])
+    assert result["probabilities"]["play_music"] == pytest.approx(math.exp(2) / (math.exp(2) + 1))
+    assert result["correct"] and not result["letters_in_order"]
+
+
+def test_letters_in_order_read_a_then_b():
+    (result,) = answer(HEAD, HIDDEN, [{**ROW, "letters": ["A", "B"]}])
+    assert result["probabilities"]["play_music"] == pytest.approx(0.5)
+    assert result["letters_in_order"]
+
+
+def test_bias_and_temperature_apply_before_the_softmax():
+    head = {**HEAD, "bias": np.eye(26)[0] * 2.0, "temperature": 2.0}  # A gets +2, then halved
+    (result,) = answer(head, HIDDEN, [{**ROW, "letters": ["C", "A"]}])
+    assert result["probabilities"]["play_music"] == pytest.approx(0.5)

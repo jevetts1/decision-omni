@@ -1,0 +1,229 @@
+"""Choice-head results on the cached SLURP question vectors (milestone 3).
+
+A choice head is 26 rows, one per letter A-Z, a bias per letter and a temperature. For each
+question it takes the logits of the question's own letters, divides them by the temperature and
+takes a softmax, in option order. The zero-shot head is the output layer's rows with no bias and a
+temperature of 1, answering exactly as `decide()` does (caching checked this to a difference of 0);
+the trained head from `train_choice.py` goes through the same code.
+
+Reported for each head: the 500 test questions (accuracy, also when the answer is none_of_these,
+Brier score, calibration error, answers changed by rotating the options, seen and unseen speakers),
+the held-out scenario's test questions, and the length test, each next to chance and the blind
+floor (the best rule that never hears the audio, from `questions.blind_baselines`).
+
+Run from the repo root with `python -m decision_omni.model.choice_eval`. It needs no GPU. Results go
+to artifacts/choice_results.json and the length curve to artifacts/plots/choice_length.png.
+"""
+
+import json
+import math
+import statistics
+from pathlib import Path
+
+import numpy as np
+import torch
+from matplotlib.figure import Figure
+
+from ..data.slurp.questions import NONE, answer_rates, answer_weights, blind_baselines
+from ..data.slurp.split import load_split
+from .cache_questions import VECTORS_DIR, load_questions, question_set
+from .extract import load_vectors
+from .metrics import brier, calibration_error
+from .probe import MUTED, PLOTS, SERIES, SURFACE, TEXT, output_rows, style
+from .prompts import CHOICE_CODES
+from .train_choice import HEAD
+
+RESULTS = Path("artifacts/choice_results.json")
+SETS = ["test", "test_rotated", "iot", "length_test"]
+LENGTHS = (4, 8, 16, 26)
+
+
+def zero_shot_head() -> dict:
+    weight = output_rows(CHOICE_CODES)
+    return {
+        "name": "zero-shot",
+        "weight": weight,
+        "bias": np.zeros(len(weight)),
+        "temperature": 1.0,
+    }
+
+
+def trained_head(path: Path = HEAD) -> dict:
+    saved = torch.load(path)
+    return {
+        "name": f"trained (λ {saved['lambda']:g}, T {saved['temperature']:.2f})",
+        "weight": saved["weight"].numpy(),
+        "bias": saved["bias"].numpy(),
+        "temperature": saved["temperature"],
+    }
+
+
+def answer(head: dict, hidden: np.ndarray, rows: list[dict]) -> list[dict]:
+    """Each question's probabilities over its options, in order."""
+    weight, bias = (torch.as_tensor(head[k], dtype=torch.float32) for k in ("weight", "bias"))
+    logits = (torch.from_numpy(hidden) @ weight.T + bias) / head["temperature"]
+    results = []
+    for row, question_logits in zip(rows, logits):
+        codes = [CHOICE_CODES.index(letter) for letter in row["letters"]]
+        p = question_logits[codes].softmax(-1).tolist()
+        probabilities = dict(zip(row["question"]["criteria"], p))
+        top = max(probabilities, key=probabilities.get)
+        results.append(
+            {
+                "audio": row["audio"],
+                "answer": row["answer"],
+                "unseen_speaker": row["unseen_speaker"],
+                "n_options": len(codes),
+                "letters_in_order": row["letters"] == CHOICE_CODES[: len(codes)],
+                "probabilities": probabilities,
+                "top": top,
+                "top_probability": probabilities[top],
+                "correct": top == row["answer"],
+                "brier": brier(probabilities, row["answer"]),
+            }
+        )
+    return results
+
+
+def accuracy(results: list[dict]) -> float:
+    return statistics.fmean(r["correct"] for r in results)
+
+
+def margin(results: list[dict]) -> float:
+    """Half the width of a 95% interval on the accuracy."""
+    a = accuracy(results)
+    return 1.96 * math.sqrt(a * (1 - a) / len(results))
+
+
+def summary(results: list[dict], rows: list[dict], floors: tuple[dict, dict]) -> dict:
+    weights, rates = floors
+    blind = blind_baselines(rows, weights, rates)
+    chance = blind.pop("chance")
+    none = [r for r in results if r["answer"] == NONE]
+    return {
+        "n": len(results),
+        "accuracy": accuracy(results),
+        "margin": margin(results),
+        "accuracy_intent": accuracy([r for r in results if r["answer"] != NONE]),
+        "accuracy_none": accuracy(none) if none else None,
+        "brier": statistics.fmean(r["brier"] for r in results),
+        "calibration_error": calibration_error(results),
+        "chance": chance,
+        "blind_floor": max(blind.values()),
+    }
+
+
+def evaluate(head: dict, sets: dict, floors: tuple[dict, dict]) -> dict:
+    """Every summary for one head; `sets` maps a set's name to (vectors, question rows)."""
+    results = {name: answer(head, *sets[name]) for name in SETS}
+    test, length = results["test"], results["length_test"]
+    out = {
+        "test": summary(test, sets["test"][1], floors),
+        "iot": summary(results["iot"], sets["iot"][1], floors),
+    }
+    out["test"]["changed_by_rotating"] = statistics.fmean(
+        a["top"] != b["top"] for a, b in zip(test, results["test_rotated"])
+    )
+    for unseen in (False, True):
+        group = [r for r in test if r["unseen_speaker"] == unseen]
+        out["test"]["unseen" if unseen else "seen"] = {"n": len(group), "accuracy": accuracy(group)}
+
+    def version(n: int, in_order: bool) -> dict:
+        keep = [
+            i
+            for i, r in enumerate(length)
+            if r["n_options"] == n and r["letters_in_order"] == in_order
+        ]
+        return summary([length[i] for i in keep], [sets["length_test"][1][i] for i in keep], floors)
+
+    out["length"] = {n: version(n, True) for n in LENGTHS}
+    out["length_8_random_letters"] = version(8, False)
+    return out
+
+
+def line(name: str, s: dict) -> str:
+    return (
+        f"{name:28} n {s['n']:5,}  accuracy {s['accuracy']:6.1%} (±{s['margin']:.1%})  "
+        f"intent {s['accuracy_intent']:6.1%}  none {s['accuracy_none']:6.1%}  "
+        f"Brier {s['brier']:.3f}  calibration error {s['calibration_error']:.3f}  "
+        f"chance {s['chance']:5.1%}  blind floor {s['blind_floor']:5.1%}"
+    )
+
+
+def report(name: str, out: dict) -> None:
+    print(name)
+    test = out["test"]
+    print(line("test, 4-8 options", test))
+    print(
+        f"{'':28} changed by rotating {test['changed_by_rotating']:.1%}; "
+        f"seen speakers {test['seen']['accuracy']:.1%} (n {test['seen']['n']}), "
+        f"unseen {test['unseen']['accuracy']:.1%} (n {test['unseen']['n']})"
+    )
+    print(line("iot (held out), 4-8", out["iot"]))
+    for n, s in out["length"].items():
+        print(line(f"length test, {n} options", s))
+    print(line("length test, 8, random letters", out["length_8_random_letters"]))
+
+
+def plot_lengths(outs: dict[str, dict], path: Path) -> None:
+    fig = Figure(figsize=(7, 4.2), facecolor=SURFACE)
+    ax = fig.subplots()
+    style(ax, "Accuracy by number of options (500 test recordings)", "options")
+    for i, (name, out) in enumerate(outs.items()):
+        lengths, colour = out["length"], SERIES[i]
+        accuracies = [lengths[n]["accuracy"] for n in LENGTHS]
+        margins = [lengths[n]["margin"] for n in LENGTHS]
+        ax.plot(LENGTHS, accuracies, color=colour, marker="o", label=f"{name}, letters in order")
+        ax.fill_between(
+            LENGTHS,
+            np.subtract(accuracies, margins),
+            np.add(accuracies, margins),
+            color=colour,
+            alpha=0.15,
+            linewidth=0,
+        )
+        random_letters = out["length_8_random_letters"]
+        ax.errorbar(
+            [8 + 0.4 * i],
+            [random_letters["accuracy"]],
+            yerr=[random_letters["margin"]],
+            color=colour,
+            marker="s",
+            markerfacecolor=SURFACE,
+            linestyle="none",
+            label=f"{name}, 8 options, random letters",
+        )
+    lengths = next(iter(outs.values()))["length"]
+    ax.plot(
+        LENGTHS,
+        [lengths[n]["blind_floor"] for n in LENGTHS],
+        color=MUTED,
+        linestyle="--",
+        label="blind floor",
+    )
+    ax.plot(
+        LENGTHS, [lengths[n]["chance"] for n in LENGTHS], color=MUTED, linestyle=":", label="chance"
+    )
+    ax.set_xticks(LENGTHS)
+    ax.set_ylim(0, 1)
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+    ax.legend(frameon=False, fontsize=7, labelcolor=TEXT, loc="upper right")
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150, facecolor=SURFACE)
+
+
+def main() -> None:
+    floors = (answer_weights(load_split("train")), answer_rates(load_questions("train")))
+    sets = {name: (load_vectors(name, VECTORS_DIR)["hidden"], question_set(name)) for name in SETS}
+    heads = [zero_shot_head()] + ([trained_head()] if HEAD.exists() else [])
+    outs = {head["name"]: evaluate(head, sets, floors) for head in heads}
+    for name, out in outs.items():
+        report(name, out)
+    RESULTS.parent.mkdir(exist_ok=True)
+    RESULTS.write_text(json.dumps(outs, indent=2))
+    plot_lengths(outs, PLOTS / "choice_length.png")
+
+
+if __name__ == "__main__":
+    main()

@@ -14,9 +14,10 @@ has a seed of its own, so a longer list for the same recording keeps every optio
 one. The length test uses this: the 500 baseline test recordings, each asked with 4, 8, 16 and
 26 options, and with 8 options again under random letters.
 
-Each question row also stores the letters that label its options (`letters`). Train and devel
-use distinct letters drawn at random from A-Z, so every answer code is trained equally and no
-letter is tied to a position or to none_of_these; test uses A, B, C..., as `decide()` does.
+Each question row also stores the letters that label its options (`letters`): A, B, C..., as
+`decide()` does. Random letters (distinct letters drawn at random from A-Z, so every answer code
+is trained equally) were tried for train and devel and dropped: the frozen model reads A, B, C
+about 10 points better, and a head trained on random letters didn't carry over to A, B, C.
 
 HELD_OUT_SCENARIO is left out of train and devel entirely, as answers and as options, to test
 whether the trained head handles intents it never saw. Test keeps every scenario. Train keeps
@@ -41,7 +42,7 @@ INSTRUCTIONS = "What does the speaker want?"
 NONE = "none_of_these"
 MAX_OPTIONS = len(CHOICE_CODES)  # including none_of_these; one letter per option, A-Z
 OPTION_RANGES = {"train": (2, MAX_OPTIONS), "devel": (2, MAX_OPTIONS), "test": (4, 8)}
-RANDOM_LETTERS = {"train": True, "devel": True, "test": False}
+RANDOM_LETTERS = {"train": False, "devel": False, "test": False}
 NONE_RATE = 0.15
 HELD_OUT_SCENARIO = "iot"
 LENGTH_TEST_SIZE = 500  # the same recordings as model.evaluate.sample_questions()
