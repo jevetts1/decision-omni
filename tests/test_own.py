@@ -43,3 +43,25 @@ def test_save_take_replaces_the_file_and_counts_takes(tmp_path):
     audio, rate = sf.read(tmp_path / "x.flac", dtype="int16")
     assert rate == 48000 and np.array_equal(audio, loud)
     assert takes["x"]["takes"] == 2 and takes["x"]["seconds"] == 0.1
+
+
+def test_choice_questions_label_each_finished_take_with_its_action():
+    from decision_omni.data.own.choice import ACTIONS, questions
+
+    takes = [
+        {
+            "id": "06-long",
+            "audio": "06-long.flac",
+            "way": "long",
+            "text": "Go back a page in Safari.",
+        },
+        {
+            "id": "06-hesitation",
+            "audio": "06-hesitation.flac",
+            "way": "hesitation",
+            "text": "Go back, um",
+        },
+    ]
+    (q,) = questions(takes)
+    assert q["intent"] == ACTIONS[6] == "browser_back"
+    assert q["answer"] in q["question"]["criteria"] and q["audio_dir"] == "data/own/trimmed"

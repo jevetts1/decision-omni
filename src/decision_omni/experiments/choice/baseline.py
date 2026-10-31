@@ -22,6 +22,14 @@ from ...tools.metrics import brier, calibration_error
 
 QUESTIONS = Path("data/slurp/questions/test.jsonl")
 AUDIO_DIR = Path("data/slurp/audio")
+
+
+def audio_path(row: dict) -> Path:
+    """A question's audio file: under the row's own `audio_dir` if it has one (the user's takes),
+    otherwise under SLURP's audio folder."""
+    return Path(row.get("audio_dir", AUDIO_DIR)) / row["audio"]
+
+
 OUT = Path("artifacts/baseline_slurp.jsonl")
 SAMPLE_SIZE = 500
 SEED = 0
@@ -43,7 +51,7 @@ def rotated(question: dict) -> dict:
 def ask(model: DecisionModel, row: dict, question: dict) -> tuple[dict[str, float], float]:
     """Option probabilities, in the question's order, and the seconds the request took."""
     start = time.perf_counter()
-    request = {"audio": str(AUDIO_DIR / row["audio"]), "questions": {"intent": question}}
+    request = {"audio": str(audio_path(row)), "questions": {"intent": question}}
     probabilities = model.decide(request)["answers"]["intent"]["probabilities"]
     return probabilities, time.perf_counter() - start
 

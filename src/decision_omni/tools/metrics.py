@@ -4,6 +4,8 @@ RMSE."""
 import math
 import statistics
 
+import numpy as np
+
 CALIBRATION_BINS = 10
 
 
@@ -55,3 +57,14 @@ def pearson(rows: list[dict], key: str, target: str) -> float:
 def rmse(rows: list[dict], key: str, target: str) -> float:
     """Root mean squared error: the typical gap between `key` and `target`, in their units."""
     return math.sqrt(statistics.fmean((row[key] - row[target]) ** 2 for row in rows))
+
+
+def paired_bootstrap(difference, n_items: int, resamples: int = 2000, seed: int = 0):
+    """`difference(indices)` (model B's score minus model A's on those items) over all items, and
+    a 95% interval from resampling the items with replacement. Both models answered the same
+    items, so each draw resamples them together: that cancels what the items share (some are just
+    hard) and gives a much narrower interval than two separate margins would."""
+    rng = np.random.default_rng(seed)
+    draws = [difference(rng.integers(0, n_items, n_items)) for _ in range(resamples)]
+    low, high = np.percentile(draws, [2.5, 97.5])
+    return float(difference(np.arange(n_items))), float(low), float(high)

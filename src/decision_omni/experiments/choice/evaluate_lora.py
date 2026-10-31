@@ -21,18 +21,19 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from sklearn.metrics import roc_auc_score
 
 from ...data.own.prompts import OWN_DIR
 from ...data.smart_turn.sample import SMART_TURN_DIR
 from ...model.decision_model import DecisionModel, load_audio
 from ...model.schema import parse_question
-from ...tools.metrics import auc
+from ...tools.metrics import auc, paired_bootstrap
 from ...tools.vectors import load_vectors
 from ..turn.baseline import FINISHED, load_manifest
 from .cache import LORA_VECTORS_DIR, cache, check
 from .train_lora import load_lora
 
-SETS = ["test", "test_rotated", "iot", "length_test"]
+SETS = ["test", "test_rotated", "iot", "length_test", "own", "own_26"]
 TURN_SETS = [
     ("Smart Turn test sample", SMART_TURN_DIR, "test_sample"),
     ("your takes, trimmed", OWN_DIR, "trimmed"),
@@ -50,6 +51,11 @@ def p_finished(model: DecisionModel, clips: list[dict], audio_dir: Path) -> np.n
         hidden = model.body(**inputs).last_hidden_state[:, -1]
         p.append(model.heads["noul"](hidden).softmax(-1)[0, 0].item())
     return np.array(p)
+
+
+def auc_difference(labels: np.ndarray, a: np.ndarray, b: np.ndarray):
+    """For paired_bootstrap: b's AUC minus a's on the drawn clips."""
+    return lambda i: roc_auc_score(labels[i], b[i]) - roc_auc_score(labels[i], a[i])
 
 
 def finished_scores(p: np.ndarray, clips: list[dict]) -> dict:
@@ -74,10 +80,13 @@ def main() -> None:
         clips = load_manifest(root / f"{name}.jsonl")
         frozen = load_vectors(name, root / "vectors")["p_finished"]
         lora = p_finished(model, clips, root / name)
+        finished = np.array([clip["finished"] for clip in clips])
+        diff, low, high = paired_bootstrap(auc_difference(finished, frozen, lora), len(clips))
         results[label] = {
             "frozen": finished_scores(frozen, clips),
             "lora": finished_scores(lora, clips),
             "median_change": float(np.median(np.abs(lora - frozen))),
+            "auc_difference": {"difference": diff, "low": low, "high": high},
         }
         for body in ("frozen", "lora"):
             s = results[label][body]
@@ -86,7 +95,10 @@ def main() -> None:
                 f"mean P(finished) {s['mean_p_finished']:.2f}",
                 flush=True,
             )
-        print(f"{'':24} median change in P(finished) {results[label]['median_change']:.3f}")
+        print(
+            f"{'':24} median change in P(finished) {results[label]['median_change']:.3f}; "
+            f"AUC difference {diff:+.3f} [{low:+.3f}, {high:+.3f}]"
+        )
     RESULTS.write_text(json.dumps(results, indent=2))
 
 

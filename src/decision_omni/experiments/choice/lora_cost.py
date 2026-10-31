@@ -25,7 +25,7 @@ from ...model.lora import ATTENTION, FEED_FORWARD, add_lora
 from ...model.prompts import CHOICE_CODES
 from ...model.schema import parse_question
 from ...tools.vectors import load_vectors
-from .baseline import AUDIO_DIR
+from .baseline import audio_path
 from .cache import MODEL_DIR, VECTORS_DIR, question_set
 from .train_head import HEAD
 
@@ -44,7 +44,7 @@ GB = 1024**3
 def question_inputs(model: DecisionModel, row: dict) -> dict:
     return model.inputs(
         parse_question(row["question"]),
-        audio=load_audio(AUDIO_DIR / row["audio"]),
+        audio=load_audio(audio_path(row)),
         letters=row["letters"],
     )
 

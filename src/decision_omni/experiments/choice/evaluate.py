@@ -25,11 +25,12 @@ import numpy as np
 import torch
 from matplotlib.figure import Figure
 
+from ...data.own.choice import ACTIONS
 from ...data.slurp.questions import NONE, answer_rates, answer_weights, blind_baselines
 from ...data.slurp.split import load_split
 from ...model.decision_model import output_rows
 from ...model.prompts import CHOICE_CODES
-from ...tools.metrics import brier, calibration_error
+from ...tools.metrics import brier, calibration_error, paired_bootstrap
 from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
 from ...tools.vectors import load_vectors
 from .cache import LORA_VECTORS_DIR, VECTORS_DIR, load_questions, question_set
@@ -39,6 +40,10 @@ RESULTS = Path("artifacts/choice_results.json")
 RANDOM_LETTERS_HEAD = Path("artifacts/choice_head_random_letters.pt")  # trained on random letters
 LORA = Path("artifacts/lora/best.pt")  # from train_lora.py; its vectors from evaluate_lora.py
 SETS = ["test", "test_rotated", "iot", "length_test"]
+# the user's takes (data/own/choice.py), 4-8 options and 26; scored when a model's vectors include them
+OWN = {"own": "your takes, 4-8 options", "own_26": "your takes, 26 options"}
+PAIRED = [("LoRA + head", "trained on A, B, C"), ("trained on A, B, C", "zero-shot")]  # B against A
+PAIRED_SETS = ["test", "iot", *OWN]
 LENGTHS = (4, 8, 16, 26)
 
 
@@ -137,9 +142,10 @@ def summary(results: list[dict], rows: list[dict], floors: tuple[dict, dict]) ->
     }
 
 
-def evaluate(head: dict, sets: dict, floors: tuple[dict, dict]) -> dict:
-    """Every summary for one head; `sets` maps a set's name to (vectors, question rows)."""
-    results = {name: answer(head, *sets[name]) for name in SETS}
+def evaluate(head: dict, sets: dict, floors: tuple[dict, dict]) -> tuple[dict, dict]:
+    """Every summary for one head, and its per-question results; `sets` maps a set's name to
+    (vectors, question rows)."""
+    results = {name: answer(head, *sets[name]) for name in sets}
     test, length = results["test"], results["length_test"]
     out = {
         "test": summary(test, sets["test"][1], floors),
@@ -162,7 +168,11 @@ def evaluate(head: dict, sets: dict, floors: tuple[dict, dict]) -> dict:
 
     out["length"] = {n: version(n, True) for n in LENGTHS}
     out["length_8_random_letters"] = version(8, False)
-    return out
+    own_floors = ({action: 1 for action in ACTIONS}, {})  # every action equally likely
+    for name in OWN:
+        if name in results:
+            out[name] = summary(results[name], sets[name][1], own_floors)
+    return out, results
 
 
 def line(name: str, s: dict) -> str:
@@ -187,6 +197,9 @@ def report(name: str, out: dict) -> None:
     for n, s in out["length"].items():
         print(line(f"length test, {n} options", s))
     print(line("length test, 8, random letters", out["length_8_random_letters"]))
+    for set_name, label in OWN.items():
+        if set_name in out:
+            print(line(label, out[set_name]))
 
 
 def plot_lengths(outs: dict[str, dict], path: Path) -> None:
@@ -239,19 +252,44 @@ def plot_lengths(outs: dict[str, dict], path: Path) -> None:
     fig.savefig(path, dpi=150, facecolor=SURFACE)
 
 
+def mean_difference(a: np.ndarray, b: np.ndarray):
+    """For paired_bootstrap: b's mean minus a's on the drawn items."""
+    return lambda i: b[i].mean() - a[i].mean()
+
+
+def paired(results: dict[str, dict]) -> dict:
+    """Accuracy of head B minus head A on the same questions, with a 95% bootstrap interval."""
+    out = {}
+    for b, a in PAIRED:
+        if a not in results or b not in results:
+            continue
+        print(f"{b} against {a}: accuracy difference, 95% interval")
+        for name in PAIRED_SETS:
+            if name not in results[a] or name not in results[b]:
+                continue
+            right_a, right_b = (
+                np.array([r["correct"] for r in results[head][name]], float) for head in (a, b)
+            )
+            diff, low, high = paired_bootstrap(mean_difference(right_a, right_b), len(right_a))
+            out[f"{b} vs {a}: {name}"] = {"difference": diff, "low": low, "high": high}
+            print(f"  {name:12} {diff:+.1%}  [{low:+.1%}, {high:+.1%}]")
+    return out
+
+
 def main() -> None:
     floors = (answer_weights(load_split("train")), answer_rates(load_questions("train")))
-    rows = {name: question_set(name) for name in SETS}
+    rows = {name: question_set(name) for name in SETS + list(OWN)}
     trained = [(RANDOM_LETTERS_HEAD, "trained on random letters"), (HEAD, "trained on A, B, C")]
     heads = [zero_shot_head()] + [
         trained_head(path, label) for path, label in trained if path.exists()
     ]
     heads += [lora_head()] if lora_ready() else []
-    outs = {}
+    outs, results = {}, {}
     for head in heads:
         root = head.get("vectors", VECTORS_DIR)
-        sets = {name: (load_vectors(name, root)["hidden"], rows[name]) for name in SETS}
-        outs[head["name"]] = evaluate(head, sets, floors)
+        names = SETS + [name for name in OWN if (root / name).exists()]
+        sets = {name: (load_vectors(name, root)["hidden"], rows[name]) for name in names}
+        outs[head["name"]], results[head["name"]] = evaluate(head, sets, floors)
     for head in heads:
         outs[head["name"]]["head"] = {
             "lambda": head.get("lambda"),
@@ -259,6 +297,7 @@ def main() -> None:
         }
     for name, out in outs.items():
         report(name, out)
+    outs["paired"] = paired(results)
     RESULTS.parent.mkdir(exist_ok=True)
     RESULTS.write_text(json.dumps(outs, indent=2))
     plot_lengths(outs, PLOTS / "choice_length.png")

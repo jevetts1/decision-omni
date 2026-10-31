@@ -42,3 +42,16 @@ def test_pearson_ignores_offset_and_scale():
 def test_rmse():
     assert rmse([{"x": 1, "y": 1}, {"x": 2, "y": 2}], "x", "y") == 0
     assert rmse([{"x": 1, "y": 2}, {"x": 4, "y": 2}], "x", "y") == pytest.approx(math.sqrt(2.5))
+
+
+def test_paired_bootstrap_sees_a_consistent_gain_and_no_gain():
+    import numpy as np
+
+    from decision_omni.tools.metrics import paired_bootstrap
+
+    a = np.array([1.0] * 70 + [0.0] * 30)
+    b = a.copy()
+    b[70:85] = 1.0  # B gets 15 more right and none fewer
+    diff, low, _ = paired_bootstrap(lambda i: b[i].mean() - a[i].mean(), 100)
+    assert diff == pytest.approx(0.15) and low > 0
+    assert paired_bootstrap(lambda i: a[i].mean() - a[i].mean(), 100) == (0.0, 0.0, 0.0)

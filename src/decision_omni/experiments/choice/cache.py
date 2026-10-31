@@ -31,12 +31,14 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from ...data.own.choice import OUT as OWN_QUESTIONS
+from ...data.own.choice import OUT_26 as OWN_QUESTIONS_26
 from ...data.slurp.load import SLURP_DIR
 from ...data.slurp.questions import HELD_OUT_SCENARIO, scenario
 from ...model.decision_model import DecisionModel, load_audio
 from ...model.schema import parse_question
 from ...tools.vectors import CHUNK, load_vectors, save_chunk
-from .baseline import AUDIO_DIR, ask, rotated, sample_questions
+from .baseline import ask, audio_path, rotated, sample_questions
 
 QUESTIONS_DIR = SLURP_DIR / "questions"
 VECTORS_DIR = SLURP_DIR / "vectors"  # from the frozen body
@@ -84,6 +86,9 @@ def question_set(name: str) -> list[dict]:
                 for row in load_questions("test")
                 if scenario(row["intent"]) == HELD_OUT_SCENARIO
             ]
+        case "own" | "own_26":
+            with open(OWN_QUESTIONS if name == "own" else OWN_QUESTIONS_26) as f:
+                return [json.loads(line) for line in f]
     raise ValueError(f"unknown set: {name!r}")
 
 
@@ -92,7 +97,7 @@ def question_vector(model: DecisionModel, row: dict) -> dict[str, np.ndarray]:
     """The hidden state the choice head reads for one question: [2048]."""
     inputs = model.inputs(
         parse_question(row["question"]),
-        audio=load_audio(AUDIO_DIR / row["audio"]),
+        audio=load_audio(audio_path(row)),
         letters=row["letters"],
     )
     hidden = model.body(**inputs).last_hidden_state[0, -1]
