@@ -10,3 +10,4 @@ artifacts/
 .env
 models/
 logs/
+runs/

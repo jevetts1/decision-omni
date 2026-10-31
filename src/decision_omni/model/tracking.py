@@ -1,0 +1,41 @@
+"""Experiment tracking with TensorBoard.
+
+Each run gets a folder runs/<date>-<time>-<name>/ with one writer per split ("fit", "devel",
+"summary"). TensorBoard draws each subfolder as its own line, so a tag logged by both "fit" and
+"devel" shows the two curves on one chart. "summary" holds a run's settings and final numbers.
+
+View every run with `uv run tensorboard --logdir runs`, then open http://localhost:6006. The
+curves refresh while a run trains.
+"""
+
+from datetime import datetime
+from pathlib import Path
+
+from torch.utils.tensorboard import SummaryWriter
+
+RUNS = Path("runs")
+
+
+def run_writers(
+    name: str, splits: tuple[str, ...] = ("fit", "devel", "summary"), root: Path = RUNS
+) -> dict[str, SummaryWriter]:
+    folder = root / f"{datetime.now():%Y-%m-%d-%H%M%S}-{name}"
+    return {split: SummaryWriter(folder / split) for split in splits}
+
+
+def log_settings(writer: SummaryWriter, settings: dict, metrics: dict[str, float]) -> None:
+    """A run's settings and final numbers: as a table under Text, and in the HParams tab, which
+    lines runs up by their settings."""
+    rows = "\n".join(f"| {key} | {value} |" for key, value in {**settings, **metrics}.items())
+    writer.add_text("settings", "| setting | value |\n|---|---|\n" + rows)
+    simple = {
+        key: v if isinstance(v, int | float | str | bool) else str(v) for key, v in settings.items()
+    }
+    writer.add_hparams(
+        simple, {f"final/{key}": value for key, value in metrics.items()}, run_name="."
+    )
+
+
+def close(writers: dict[str, SummaryWriter]) -> None:
+    for writer in writers.values():
+        writer.close()

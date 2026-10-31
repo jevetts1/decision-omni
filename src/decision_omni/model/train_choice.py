@@ -28,11 +28,13 @@ import torch
 import torch.nn.functional as F
 from matplotlib.figure import Figure
 
+from ..data.slurp.questions import RANDOM_LETTERS
 from .cache_questions import VECTORS_DIR, question_set
 from .decision_model import default_device
 from .extract import load_vectors
 from .probe import MUTED, PLOTS, SERIES, SURFACE, TEXT, output_rows, standardiser, style
 from .prompts import CHOICE_CODES
+from .tracking import close, log_settings, run_writers
 
 HEAD = Path("artifacts/choice_head.pt")
 LAMBDAS = np.logspace(-6, 1, 15)  # half-decade steps from 0.000001 to 10
@@ -73,13 +75,17 @@ def accuracy(logits: torch.Tensor, mask: torch.Tensor, answer: torch.Tensor) -> 
     return (top == answer).float().mean(1)
 
 
-def fit_heads(fit: tuple, devel: tuple, start: tuple, lams: np.ndarray) -> dict:
+def fit_heads(
+    fit: tuple, devel: tuple, start: tuple, lams: np.ndarray, writers: dict | None = None
+) -> dict:
     """One head per lambda by full-batch Adam with a cosine learning-rate schedule, from the
     zero-shot rows `start` = (W_z0 [26, d], b0 [26]). `fit` and `devel` are (z, mask, answer).
 
     Returns rows [k, 26, d], biases [k, 26], and the cross-entropy (without the penalty) on the fit
-    and devel questions before every step and after the last, [steps + 1, k].
+    and devel questions before every step and after the last, [steps + 1, k]. With `writers`
+    (from `tracking.run_writers`), both losses go to TensorBoard as they are computed.
     """
+    names = [f"cross_entropy/λ {lam:g}" for lam in lams]
     w0 = start[0].expand(len(lams), -1, -1)
     w = w0.clone().requires_grad_()
     b = start[1].expand(len(lams), -1).clone().requires_grad_()
@@ -92,6 +98,9 @@ def fit_heads(fit: tuple, devel: tuple, start: tuple, lams: np.ndarray) -> dict:
         with torch.no_grad():
             history["fit"].append(loss.tolist())
             history["devel"].append(cross_entropy(head_logits(devel[0], w, b), *devel[1:]).tolist())
+            for split in ("fit", "devel") if writers else ():
+                for name, value in zip(names, history[split][-1]):
+                    writers[split].add_scalar(name, value, step)
         if step == STEPS:
             break
         optimiser.zero_grad()
@@ -130,7 +139,7 @@ def load_set(name: str, device: str) -> tuple[torch.Tensor, torch.Tensor, torch.
     return hidden.to(device), mask.to(device), answer.to(device)
 
 
-def plot_training(result: dict, path: Path) -> None:
+def plot_training(result: dict, path: Path) -> Figure:
     fig = Figure(figsize=(7, 4.2), facecolor=SURFACE)
     ax = fig.subplots()
     style(ax, "Choice head training, from the zero-shot rows", "step (log scale after 1)")
@@ -149,9 +158,10 @@ def plot_training(result: dict, path: Path) -> None:
     ax.legend(frameon=False, fontsize=8, labelcolor=TEXT, loc="upper right")
     fig.tight_layout()
     fig.savefig(path, dpi=150, facecolor=SURFACE)
+    return fig
 
 
-def plot_lambdas(result: dict, devel_accuracy: np.ndarray, best: float, path: Path) -> None:
+def plot_lambdas(result: dict, devel_accuracy: np.ndarray, best: float, path: Path) -> Figure:
     fig = Figure(figsize=(11, 4.2), facecolor=SURFACE)
     loss_ax, accuracy_ax = fig.subplots(1, 2)
     style(loss_ax, "Cross-entropy after training", "λ (log scale)")
@@ -168,6 +178,7 @@ def plot_lambdas(result: dict, devel_accuracy: np.ndarray, best: float, path: Pa
     accuracy_ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
     fig.tight_layout()
     fig.savefig(path, dpi=150, facecolor=SURFACE)
+    return fig
 
 
 def main() -> None:
@@ -184,7 +195,8 @@ def main() -> None:
         flush=True,
     )
 
-    result = fit_heads(fit, devel, start, LAMBDAS)
+    writers = run_writers("choice-head")
+    result = fit_heads(fit, devel, start, LAMBDAS, writers)
     devel_logits = head_logits(devel[0], result["w"], result["b"])
     devel_accuracy = accuracy(devel_logits, devel_mask, devel_answer).cpu().numpy()
     zero_shot = accuracy(head_logits(devel[0], start[0][None], start[1][None]), *devel[1:])
@@ -211,8 +223,29 @@ def main() -> None:
         HEAD,
     )
     PLOTS.mkdir(parents=True, exist_ok=True)
-    plot_training(result, PLOTS / "choice_training.png")
-    plot_lambdas(result, devel_accuracy, LAMBDAS[best], PLOTS / "choice_lambda.png")
+    summary = writers["summary"]
+    summary.add_figure("training", plot_training(result, PLOTS / "choice_training.png"))
+    summary.add_figure(
+        "lambda", plot_lambdas(result, devel_accuracy, LAMBDAS[best], PLOTS / "choice_lambda.png")
+    )
+    settings = {
+        "letters": "random" if RANDOM_LETTERS["train"] else "A, B, C",
+        "train_questions": len(fit[0]),
+        "devel_questions": len(devel[0]),
+        "steps": STEPS,
+        "learning_rate": LEARNING_RATE,
+        "lambdas": f"{LAMBDAS[0]:g} to {LAMBDAS[-1]:g}, {len(LAMBDAS)} values",
+        "chosen_lambda": float(LAMBDAS[best]),
+        "temperature": temperature,
+    }
+    metrics = {
+        "devel_accuracy": float(devel_accuracy[best]),
+        "devel_cross_entropy": float(result["devel"][-1, best]),
+        "zero_shot_devel_accuracy": zero_shot.item(),
+    }
+    log_settings(summary, settings, metrics)
+    close(writers)
+    print(f"TensorBoard run: {Path(summary.log_dir).parent}  (uv run tensorboard --logdir runs)")
 
 
 if __name__ == "__main__":

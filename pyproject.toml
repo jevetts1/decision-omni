@@ -20,6 +20,7 @@ dependencies = [
   "matplotlib>=3.11.2",
   "sounddevice>=0.5.6",
   "onnxruntime>=1.31.1",
+  "tensorboard>=2.21.0",
 ]
 
 [project.optional-dependencies]
