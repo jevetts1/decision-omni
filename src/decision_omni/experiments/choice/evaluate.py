@@ -297,10 +297,10 @@ def main() -> None:
         }
     for name, out in outs.items():
         report(name, out)
+    plot_lengths(outs, PLOTS / "choice_length.png")
     outs["paired"] = paired(results)
     RESULTS.parent.mkdir(exist_ok=True)
     RESULTS.write_text(json.dumps(outs, indent=2))
-    plot_lengths(outs, PLOTS / "choice_length.png")
 
 
 if __name__ == "__main__":
