@@ -17,11 +17,23 @@ questions offer as options, have held-out names and a description only. The rena
 with only the held-out ones: a model that does as well there as with SLURP's names reads
 meanings, not strings. A renamed question keeps its intents, in option order, in `intents`
 (`questions.option_intents` reads them); its `answer` is still the intent.
+
+For training, RENAMED_SHARE of the train and devel questions are renamed with the training names
+and the rest keep SLURP's names, so the existing tests stay in a format training has seen. Run
+from the repo root with `python -m decision_omni.data.slurp.names` after
+`decision_omni.data.slurp.questions`; it writes train_renamed.jsonl and devel_renamed.jsonl to
+data/slurp/questions/ and leaves the original files as they are.
 """
 
+import json
 import random
+from collections import Counter
+from pathlib import Path
 
+from .load import SLURP_DIR
 from .questions import NONE, SEED
+
+RENAMED_SHARE = 0.75
 
 # intent: (names used in training, names held out for the renamed test), as lower-case words
 NAMES = {
@@ -509,3 +521,26 @@ def renamed(question: dict, held_out: bool) -> dict:
         "intents": intents,
         "naming": {"format": style, "detail": detail},
     }
+
+
+def mixed(question: dict) -> dict:
+    """A train or devel question, renamed with the training names RENAMED_SHARE of the time."""
+    rng = random.Random(f"{SEED}:{question['audio']}:renamed")
+    return renamed(question, held_out=False) if rng.random() < RENAMED_SHARE else question
+
+
+def main(root: Path = SLURP_DIR) -> None:
+    folder = root / "questions"
+    for split in ("train", "devel"):
+        with open(folder / f"{split}.jsonl") as f:
+            rows = [mixed(json.loads(line)) for line in f]
+        with open(folder / f"{split}_renamed.jsonl", "w") as f:
+            f.writelines(json.dumps(q, ensure_ascii=False) + "\n" for q in rows)
+        naming = [q["naming"] for q in rows if "naming" in q]
+        print(f"{split}: {len(rows):,} questions, {len(naming) / len(rows):.1%} renamed")
+        print(f"  formats: {dict(Counter(n['format'] for n in naming).most_common())}")
+        print(f"  detail: {dict(Counter(n['detail'] for n in naming).most_common())}")
+
+
+if __name__ == "__main__":
+    main()

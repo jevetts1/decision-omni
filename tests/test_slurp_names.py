@@ -1,6 +1,6 @@
 import re
 
-from decision_omni.data.slurp.names import DESCRIPTIONS, FORMATS, NAMES, renamed
+from decision_omni.data.slurp.names import DESCRIPTIONS, FORMATS, NAMES, mixed, renamed
 from decision_omni.data.slurp.questions import (
     HELD_OUT_SCENARIO,
     NONE,
@@ -94,3 +94,12 @@ def test_held_out_renaming_uses_only_held_out_names_and_descriptions():
 def test_renaming_is_fixed_by_the_recording():
     assert renamed(QUESTION, held_out=True) == renamed(QUESTION, held_out=True)
     assert renamed(QUESTION, held_out=True) != renamed(QUESTION, held_out=False)
+
+
+def test_mixed_renames_about_three_quarters_with_training_names_only():
+    rows = [{**QUESTION, "audio": f"slurp_real/{n}.flac"} for n in range(1000)]
+    out = [mixed(q) for q in rows]
+    share = sum("intents" in q for q in out) / len(out)
+    assert 0.72 < share < 0.78
+    assert all(q == renamed(r, held_out=False) for q, r in zip(out, rows) if "intents" in q)
+    assert all(q == r for q, r in zip(out, rows) if "intents" not in q)
