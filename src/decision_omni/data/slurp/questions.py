@@ -45,7 +45,7 @@ OPTION_RANGES = {"train": (2, MAX_OPTIONS), "devel": (2, MAX_OPTIONS), "test": (
 RANDOM_LETTERS = {"train": False, "devel": False, "test": False}
 NONE_RATE = 0.15
 HELD_OUT_SCENARIO = "iot"
-LENGTH_TEST_SIZE = 500  # the same recordings as model.evaluate.sample_questions()
+LENGTH_TEST_SIZE = 500  # the same recordings as experiments.choice.baseline.sample_questions()
 LENGTH_TEST = [
     (4, False),
     (8, False),

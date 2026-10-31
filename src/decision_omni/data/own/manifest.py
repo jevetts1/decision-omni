@@ -28,7 +28,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 
-from ...model.metrics import auc
+from ...tools.metrics import auc
 from ..smart_turn.cut import end_level
 from ..smart_turn.sample import FRAME, HOP
 from .prompts import OWN_DIR

@@ -1,15 +1,15 @@
 import numpy as np
 import pytest
 
-from decision_omni.model.probe import (
+from decision_omni.experiments.turn.probe import (
     cross_entropy,
     fit_probe,
     head_start,
     length_weights,
     sklearn_probe,
     split_fit_validation,
-    standardiser,
 )
+from decision_omni.tools.vectors import standardiser
 
 
 def test_split_keeps_each_group_share_and_is_disjoint():
@@ -62,7 +62,7 @@ def test_length_weights_balance_labels_within_each_band():
 def test_weighted_loss_equals_repeating_clips():
     import torch
 
-    from decision_omni.model.probe import mean_cross_entropy
+    from decision_omni.experiments.turn.probe import mean_cross_entropy
 
     x, y = torch.randn(3, 2), torch.tensor([1.0, 0.0, 1.0])
     w, b = torch.randn(1, 2), torch.zeros(1)

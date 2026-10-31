@@ -3,7 +3,7 @@ import statistics
 
 import pytest
 
-from decision_omni.model.metrics import auc, brier, calibration_error, pearson, rmse
+from decision_omni.tools.metrics import auc, brier, calibration_error, pearson, rmse
 
 
 def test_brier_ends():

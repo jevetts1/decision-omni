@@ -10,7 +10,7 @@ Then the transfer test: probes fitted on the pilot only, scored on every human_5
 whose unfinished clips are natural, next to probes fitted and scored on human_5 itself (with its
 own stratified split).
 
-Run from the repo root with `python -m decision_omni.model.cut_probe` after
+Run from the repo root with `python -m decision_omni.experiments.turn.cut_probe` after
 `decision_omni.data.smart_turn.cut`; it extracts the pilot's vectors first if they're missing.
 The plot goes to artifacts/plots/probe_cut_pilot.png.
 """
@@ -22,22 +22,14 @@ from pathlib import Path
 import numpy as np
 from matplotlib.figure import Figure
 
-from ..data.smart_turn.sample import SEED, SMART_TURN_DIR
-from .decision_model import DecisionModel
-from .evaluate_smart_turn import load_manifest
-from .extract import VECTORS_DIR, extract, load_vectors
-from .metrics import auc
-from .probe import (
-    MUTED,
-    PLOTS,
-    SERIES,
-    SURFACE,
-    TEXT,
-    fit_probe,
-    split_fit_validation,
-    standardiser,
-    style,
-)
+from ...data.smart_turn.sample import SEED, SMART_TURN_DIR
+from ...model.decision_model import DecisionModel
+from ...tools.metrics import auc
+from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
+from ...tools.vectors import load_vectors, standardiser
+from .baseline import load_manifest
+from .extract import VECTORS_DIR, extract
+from .probe import fit_probe, split_fit_validation
 from .probe_points import best_probe
 
 PILOT = "cut_pilot"
@@ -126,7 +118,7 @@ def main() -> None:
     if not (VECTORS_DIR / PILOT).exists():
         extract(DecisionModel.load("models/Qwen2.5-Omni-3B"), PILOT)
     clips = load_manifest(SMART_TURN_DIR / f"{PILOT}.jsonl")
-    vectors = load_vectors(PILOT)
+    vectors = load_vectors(PILOT, VECTORS_DIR)
     y = np.array([clip["finished"] for clip in clips], dtype=np.float32)
     fit, val = split_pairs(clips)
     val_clips = [clips[i] for i in val]
@@ -144,7 +136,7 @@ def main() -> None:
 
     print("\ntransfer to natural speech: every human_5 train clip (accuracy / AUC)")
     natural = load_manifest(SMART_TURN_DIR / "train_human_5.jsonl")
-    natural_vectors = load_vectors("train_human_5")
+    natural_vectors = load_vectors("train_human_5", VECTORS_DIR)
     y_natural = np.array([clip["finished"] for clip in natural], dtype=np.float32)
     own_fit, own_val = split_fit_validation(natural, n_validation=len(natural) // 5)
     zero = scores(natural_vectors["p_finished"], y_natural)

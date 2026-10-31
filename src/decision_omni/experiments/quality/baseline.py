@@ -7,8 +7,8 @@ accuracy, Brier score and calibration error against the MOS rounded to the neare
 clip is asked twice, with the levels in order and reversed; a model without position bias gives
 the same score both ways.
 
-Run from the repo root with `python -m decision_omni.model.evaluate_nisqa`; per-clip results go
-to artifacts/baseline_nisqa.jsonl.
+Run from the repo root with `python -m decision_omni.experiments.quality.baseline`; per-clip results
+go to artifacts/baseline_nisqa.jsonl.
 """
 
 import json
@@ -17,9 +17,9 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-from ..data.nisqa.load import NISQA_DIR, TEST_SETS, load_clips
-from .decision_model import DecisionModel
-from .metrics import brier, calibration_error, pearson, rmse
+from ...data.nisqa.load import NISQA_DIR, TEST_SETS, load_clips
+from ...model.decision_model import DecisionModel
+from ...tools.metrics import brier, calibration_error, pearson, rmse
 
 OUT = Path("artifacts/baseline_nisqa.jsonl")
 LEVELS = ["Bad", "Poor", "Fair", "Good", "Excellent"]  # MOS 1-5 is level + 1

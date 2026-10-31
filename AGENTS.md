@@ -21,10 +21,13 @@ The user is building this to understand every part of it, so each step is a less
 
 ## Code layout
 
-- `src/decision_omni/model/`: the decision model and the scripts that run it.
+- `src/decision_omni/model/`: the decision model a harness imports (model, heads, prompts, schema, LoRA). Experiment code lives in `experiments/`.
+- `src/decision_omni/experiments/<task>/`: the scripts for one question task across milestones (`choice/` SLURP intents, `turn/` Smart Turn "finished?", `quality/` NISQA).
+- `src/decision_omni/tools/`: what every experiment shares: metrics, plot style, saved vectors, tracking.
 - `src/decision_omni/data/<source>/`: everything for one data source, from gathering to examples (`desktop/`, `slurp/`). Code that spans sources sits directly in `data/`, like `download_data.sh`.
-- Runnable scripts sit beside the modules they use. Run them from the repo root (`python -m decision_omni.data.desktop.collect`), because paths such as `data/` and `models/` are relative to it.
+- Runnable scripts sit beside the modules they use. Run them from the repo root (`python -m decision_omni.experiments.choice.train_head`), because paths such as `data/` and `models/` are relative to it.
 - The root `data/` folder holds data files only, in the same per-source folders.
+- Training scripts log to TensorBoard through `tools/tracking.py`, one run per folder in `runs/`; the user views them with `uv run tensorboard --logdir runs` at http://localhost:6006.
 
 ## Setup gotchas
 

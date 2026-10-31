@@ -1,6 +1,6 @@
 from collections import Counter
 
-from decision_omni.model.cache_questions import stratified_by_intent
+from decision_omni.experiments.choice.cache import stratified_by_intent
 
 ROWS = [{"audio": f"{n}.flac", "intent": "common" if n % 4 else "rare"} for n in range(400)]
 

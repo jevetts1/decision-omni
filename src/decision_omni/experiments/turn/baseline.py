@@ -6,7 +6,7 @@ finished, and time per question. Each clip is asked two opposite questions: "Has
 finished their turn?" and "Is the speaker going to say more?". A model without a lean towards Yes
 or No gives Yes probabilities that add up to about 1.
 
-Run from the repo root with `python -m decision_omni.model.evaluate_smart_turn` after
+Run from the repo root with `python -m decision_omni.experiments.turn.baseline` after
 `decision_omni.data.smart_turn.sample`; per-clip results go to artifacts/baseline_smart_turn.jsonl.
 Add `--float32` to run the body in float32 as well as the heads, with results in
 artifacts/baseline_smart_turn_float32.jsonl.
@@ -18,8 +18,8 @@ import sys
 import time
 from pathlib import Path
 
-from .decision_model import DecisionModel
-from .metrics import auc, brier, calibration_error
+from ...model.decision_model import DecisionModel
+from ...tools.metrics import auc, brier, calibration_error
 
 MANIFEST = Path("data/smart_turn/test_sample.jsonl")
 AUDIO_DIR = Path("data/smart_turn/test_sample")

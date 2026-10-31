@@ -3,7 +3,7 @@ import math
 import numpy as np
 import pytest
 
-from decision_omni.model.choice_eval import answer
+from decision_omni.experiments.choice.evaluate import answer
 
 WEIGHT = np.zeros((26, 3), dtype=np.float32)
 WEIGHT[0, 0] = 1.0  # A reads feature 0

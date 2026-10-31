@@ -14,8 +14,9 @@ Then the start probe and three probes that hear the end (encoder whole-clip and 
 averages, layer 20) are fitted on the same clips, and validation accuracy and AUC are reported
 by source.
 
-Run from the repo root with `python -m decision_omni.model.start_probe` after
-`decision_omni.model.extract train`; the plot goes to artifacts/plots/probe_start_by_source.png.
+Run from the repo root with `python -m decision_omni.experiments.turn.start_probe` after
+`decision_omni.experiments.turn.extract train`; the plot goes to
+artifacts/plots/probe_start_by_source.png.
 """
 
 import time
@@ -25,12 +26,14 @@ import numpy as np
 import torch
 from matplotlib.figure import Figure
 
-from ..data.smart_turn.sample import SMART_TURN_DIR
-from .decision_model import SAMPLING_RATE, DecisionModel, load_audio
-from .evaluate_smart_turn import load_manifest
-from .extract import VECTORS_DIR, capture_audio, load_vectors, pool
-from .metrics import auc
-from .probe import MUTED, PLOTS, SERIES, SURFACE, TEXT, split_fit_validation, style
+from ...data.smart_turn.sample import SMART_TURN_DIR
+from ...model.decision_model import SAMPLING_RATE, DecisionModel, load_audio
+from ...tools.metrics import auc
+from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
+from ...tools.vectors import load_vectors
+from .baseline import load_manifest
+from .extract import VECTORS_DIR, capture_audio, pool
+from .probe import split_fit_validation
 from .probe_points import best_probe
 
 START_SECONDS = 2
@@ -127,7 +130,7 @@ def main() -> None:
     fit, val = fit[long[fit]], val[long[val]]
     print(f"clips of at least {MIN_SECONDS} s: {len(fit)} fit, {len(val)} validation")
 
-    vectors = load_vectors("train_sample")
+    vectors = load_vectors("train_sample", VECTORS_DIR)
     start = np.load(VECTORS_DIR / "train_sample_start.npz")
     assert list(start["ids"]) == [clip["id"] for clip in clips]
     probes = {

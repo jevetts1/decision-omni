@@ -16,9 +16,9 @@ a very large one keeps them at zero-shot, so only the biases (letter preferences
 per lambda, fitted side by side; lambda is chosen by devel cross-entropy (devel has no iot). A
 temperature is then fitted on devel.
 
-Run from the repo root with `python -m decision_omni.model.train_choice` after caching train and
-devel. The chosen head, in the hidden state's own units, goes to artifacts/choice_head.pt, and the
-plots to artifacts/plots/choice_training.png and choice_lambda.png.
+Run from the repo root with `python -m decision_omni.experiments.choice.train_head` after caching
+train and devel. The chosen head, in the hidden state's own units, goes to artifacts/choice_head.pt,
+and the plots to artifacts/plots/choice_training.png and choice_lambda.png.
 """
 
 from pathlib import Path
@@ -28,13 +28,13 @@ import torch
 import torch.nn.functional as F
 from matplotlib.figure import Figure
 
-from ..data.slurp.questions import RANDOM_LETTERS
-from .cache_questions import VECTORS_DIR, question_set
-from .decision_model import default_device
-from .extract import load_vectors
-from .probe import MUTED, PLOTS, SERIES, SURFACE, TEXT, output_rows, standardiser, style
-from .prompts import CHOICE_CODES
-from .tracking import close, log_settings, run_writers
+from ...data.slurp.questions import RANDOM_LETTERS
+from ...model.decision_model import default_device, output_rows
+from ...model.prompts import CHOICE_CODES
+from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
+from ...tools.tracking import close, log_settings, run_writers
+from ...tools.vectors import load_vectors, standardiser
+from .cache import VECTORS_DIR, question_set
 
 HEAD = Path("artifacts/choice_head.pt")
 LAMBDAS = np.logspace(-6, 1, 15)  # half-decade steps from 0.000001 to 10

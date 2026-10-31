@@ -1,4 +1,4 @@
-from decision_omni.model.tracking import close, log_settings, run_writers
+from decision_omni.tools.tracking import close, log_settings, run_writers
 
 
 def test_run_gets_one_folder_per_split_with_event_files(tmp_path):

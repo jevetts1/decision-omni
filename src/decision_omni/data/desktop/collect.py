@@ -11,7 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from decision_omni.data.desktop.capture import screen_locked, snapshot_desktop, take_screenshots
+from .capture import screen_locked, snapshot_desktop, take_screenshots
 
 OUT = Path("data/desktop")
 INTERVAL_SECONDS = 5 * 60

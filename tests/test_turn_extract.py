@@ -1,7 +1,8 @@
 import numpy as np
 import torch
 
-from decision_omni.model.extract import load_vectors, pool, save_chunk
+from decision_omni.experiments.turn.extract import pool
+from decision_omni.tools.vectors import load_vectors, save_chunk
 
 
 def test_pool_averages_all_frames_and_the_end():

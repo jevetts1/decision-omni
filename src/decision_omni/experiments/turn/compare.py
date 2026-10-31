@@ -10,9 +10,9 @@ Training sets (lambda chosen on each set's own validation split, then refitted o
 Evaluation sets, none used for fitting or choosing: the cut-off test pairs (cut at a pause, also
 scored within five length bins; cut inside speech), every human_5 test clip, and our takes
 (trimmed and as recorded, plus the "more coming" takes alone). Smart Turn v3.2's scores come
-from artifacts/smart_turn/ (model/smart_turn_eval.py).
+from artifacts/smart_turn/ (experiments/turn/smart_turn.py).
 
-Run from the repo root with `python -m decision_omni.model.turn_eval` once cut_train and
+Run from the repo root with `python -m decision_omni.experiments.turn.compare` once cut_train and
 cut_test are extracted; the table goes to artifacts/turn_eval.json and the plot to
 artifacts/plots/turn_eval.png.
 """
@@ -23,13 +23,14 @@ from pathlib import Path
 import numpy as np
 from matplotlib.figure import Figure
 
-from ..data.own.prompts import OWN_DIR
-from ..data.smart_turn.sample import SMART_TURN_DIR
+from ...data.own.prompts import OWN_DIR
+from ...data.smart_turn.sample import SMART_TURN_DIR
+from ...tools.metrics import auc
+from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
+from .baseline import load_manifest
 from .cut_probe import fitted, scores, split_pairs
-from .evaluate_smart_turn import load_manifest
-from .metrics import auc
 from .own_eval import POINTS, load_points
-from .probe import MUTED, PLOTS, SERIES, SURFACE, TEXT, length_weights, split_fit_validation, style
+from .probe import length_weights, split_fit_validation
 from .probe_points import best_probe
 
 OUT = Path("artifacts/turn_eval.json")

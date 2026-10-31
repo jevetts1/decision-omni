@@ -1,13 +1,19 @@
 """A frozen Qwen2.5-Omni Thinker that answers typed questions through answer-code heads."""
 
+import json
 from pathlib import Path
 
 import librosa
 import numpy as np
 import torch
 from PIL import Image
+from safetensors import safe_open
 from torch import nn
-from transformers import Qwen2_5OmniProcessor, Qwen2_5OmniThinkerForConditionalGeneration
+from transformers import (
+    AutoTokenizer,
+    Qwen2_5OmniProcessor,
+    Qwen2_5OmniThinkerForConditionalGeneration,
+)
 
 from .confidence import choice_confidence, score_confidence
 from .heads import AnswerCodeHead
@@ -22,6 +28,7 @@ from .prompts import (
 from .schema import Choice, Noul, Question, Score, parse_question
 
 DEFAULT_MODEL = "Qwen/Qwen2.5-Omni-3B"
+WEIGHTS_DIR = Path("models/Qwen2.5-Omni-3B")  # the local Thinker-only copy
 SAMPLING_RATE = 16_000
 
 
@@ -36,6 +43,17 @@ def single_token_ids(tokenizer, codes: list[str]) -> list[int]:
     if any(len(i) != 1 for i in ids):
         raise ValueError(f"answer codes must be single tokens: {dict(zip(codes, ids))}")
     return [i[0] for i in ids]
+
+
+def output_rows(codes: list[str], model_dir: Path = WEIGHTS_DIR) -> np.ndarray:
+    """The output layer's rows for these single-token codes, read from the weights file without
+    loading the model: [len(codes), hidden]. They are the untrained head's weights."""
+    tokenizer = AutoTokenizer.from_pretrained(model_dir)
+    ids = single_token_ids(tokenizer, codes)
+    weight_map = json.loads((model_dir / "model.safetensors.index.json").read_text())["weight_map"]
+    key = next(name for name in weight_map if name.endswith("lm_head.weight"))
+    with safe_open(model_dir / weight_map[key], framework="pt") as f:
+        return f.get_slice(key)[ids].float().numpy()
 
 
 def load_audio(audio: str | Path | np.ndarray) -> np.ndarray:
@@ -80,7 +98,7 @@ class DecisionModel(nn.Module):
         choice_head: str | Path | None = None,
     ) -> "DecisionModel":
         """The frozen model with zero-shot heads, or with the choice head saved at
-        `choice_head` (from `train_choice.py`)."""
+        `choice_head` (from `experiments/choice/train_head.py`)."""
         processor = Qwen2_5OmniProcessor.from_pretrained(model_id)
         thinker = Qwen2_5OmniThinkerForConditionalGeneration.from_pretrained(model_id, dtype=dtype)
         model = cls(thinker, processor, model_id)

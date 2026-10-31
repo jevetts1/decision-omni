@@ -1,7 +1,12 @@
 import torch
 import torch.nn.functional as F
 
-from decision_omni.model.train_choice import cross_entropy, head_logits, raw_head, targets
+from decision_omni.experiments.choice.train_head import (
+    cross_entropy,
+    head_logits,
+    raw_head,
+    targets,
+)
 
 ROW = {
     "question": {"criteria": {"play_music": None, "weather_query": None, "none_of_these": None}},

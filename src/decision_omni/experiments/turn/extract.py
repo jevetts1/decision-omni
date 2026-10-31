@@ -10,11 +10,11 @@ these are saved per clip:
   is what the answer-code heads read;
 - p_finished: the zero-shot answer, to check the saved vectors against the head.
 
-Run from the repo root with `python -m decision_omni.model.extract <set>` after
+Run from the repo root with `python -m decision_omni.experiments.turn.extract <set>` after
 `decision_omni.data.smart_turn.sample`, where the set is a manifest's name such as train_sample,
 test_sample or train_human_5. Vectors go to data/smart_turn/vectors/<set>/, one file per 1,000
 clips; a rerun skips files already written. For a set outside data/smart_turn, give its folder
-too: `python -m decision_omni.model.extract recordings data/own`.
+too: `python -m decision_omni.experiments.turn.extract recordings data/own`.
 """
 
 import sys
@@ -24,13 +24,13 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from ..data.smart_turn.sample import SMART_TURN_DIR
-from .decision_model import DecisionModel, load_audio
-from .evaluate_smart_turn import FINISHED, load_manifest
-from .schema import parse_question
+from ...data.smart_turn.sample import SMART_TURN_DIR
+from ...model.decision_model import DecisionModel, load_audio
+from ...model.schema import parse_question
+from ...tools.vectors import CHUNK, save_chunk
+from .baseline import FINISHED, load_manifest
 
 VECTORS_DIR = SMART_TURN_DIR / "vectors"
-CHUNK = 1000
 END_FRAMES = 12  # the last 0.5 s at 25 frames per second
 
 
@@ -63,21 +63,6 @@ def clip_vectors(model: DecisionModel, captured: dict, audio: Path) -> dict[str,
     vectors["encoder_mean"], vectors["encoder_end"] = pool(captured["encoder"])
     vectors["projected_mean"], vectors["projected_end"] = pool(captured["projected"])
     return {name: value.float().cpu().numpy() for name, value in vectors.items()}
-
-
-def save_chunk(path: Path, ids: list[str], rows: list[dict]) -> None:
-    """One file per chunk, written under a temporary name first so a cut-off write isn't kept."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    arrays = {name: np.stack([row[name] for row in rows]) for name in rows[0]}
-    partial = path.with_suffix(".partial.npz")
-    np.savez(partial, ids=np.array(ids), **arrays)
-    partial.rename(path)
-
-
-def load_vectors(name: str, root: Path = VECTORS_DIR) -> dict[str, np.ndarray]:
-    """Every chunk of a set stacked back together, in manifest order."""
-    chunks = [np.load(path) for path in sorted((root / name).glob("?????.npz"))]
-    return {name: np.concatenate([chunk[name] for chunk in chunks]) for name in chunks[0].files}
 
 
 def extract(model: DecisionModel, name: str, root: Path = SMART_TURN_DIR) -> None:

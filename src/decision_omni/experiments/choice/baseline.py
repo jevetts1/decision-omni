@@ -5,8 +5,8 @@ accuracy, Brier score, calibration error, position bias and time per question. E
 asked twice: as generated, and with its intents rotated one place (none_of_these stays last). A
 model without position bias picks the same option both times.
 
-Run from the repo root with `python -m decision_omni.model.evaluate`; per-question results go to
-artifacts/baseline_slurp.jsonl.
+Run from the repo root with `python -m decision_omni.experiments.choice.baseline`; per-question
+results go to artifacts/baseline_slurp.jsonl.
 """
 
 import json
@@ -16,9 +16,9 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from ..data.slurp.questions import NONE
-from .decision_model import DecisionModel
-from .metrics import brier, calibration_error
+from ...data.slurp.questions import NONE
+from ...model.decision_model import DecisionModel
+from ...tools.metrics import brier, calibration_error
 
 QUESTIONS = Path("data/slurp/questions/test.jsonl")
 AUDIO_DIR = Path("data/slurp/audio")

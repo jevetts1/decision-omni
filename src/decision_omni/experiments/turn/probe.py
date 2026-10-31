@@ -8,11 +8,10 @@ lambda is also fitted with scikit-learn's L-BFGS solver as an independent check.
 This first version reads the last layer, the vector the zero-shot head reads, so a run can also
 start from the head itself: step 0 is then the zero-shot answer.
 
-Run from the repo root with `python -m decision_omni.model.probe` after
-`decision_omni.model.extract train`; plots go to artifacts/plots/.
+Run from the repo root with `python -m decision_omni.experiments.turn.probe` after
+`decision_omni.experiments.turn.extract train`; plots go to artifacts/plots/.
 """
 
-import json
 import random
 from collections import defaultdict
 from pathlib import Path
@@ -21,29 +20,24 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from matplotlib.figure import Figure
-from safetensors import safe_open
 from sklearn.linear_model import LogisticRegression
-from transformers import AutoTokenizer
 
-from ..data.smart_turn.sample import SMART_TURN_DIR
-from .decision_model import single_token_ids
-from .evaluate_smart_turn import load_manifest
-from .extract import load_vectors
-from .metrics import auc
-from .prompts import NOUL_CODES
+from ...data.smart_turn.sample import SMART_TURN_DIR
+from ...model.decision_model import output_rows
+from ...model.prompts import NOUL_CODES
+from ...tools.metrics import auc
+from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
+from ...tools.vectors import load_vectors, standardiser
+from .baseline import load_manifest
+from .extract import VECTORS_DIR
 
 MODEL_DIR = Path("models/Qwen2.5-Omni-3B")
-PLOTS = Path("artifacts/plots")
 VALIDATION_SIZE = 2000
 SEED = 0
 LAMBDAS = np.logspace(-5, 0, 11)  # half-decade steps from 0.00001 to 1
 STEPS = 2000  # full batch, so every step is one pass over the fit clips
 LEARNING_RATE = 0.01
 SHOWN = [0, 4, 8]  # positions in LAMBDAS (0.00001, 0.001, 0.1) whose training curves are drawn
-
-# Colours from the dataviz skill's reference palette (light mode)
-SURFACE, TEXT, MUTED, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
-SERIES = ["#2a78d6", "#eb6834", "#1baf7a"]
 
 
 def split_fit_validation(clips: list[dict], n_validation: int = VALIDATION_SIZE):
@@ -60,23 +54,6 @@ def split_fit_validation(clips: list[dict], n_validation: int = VALIDATION_SIZE)
     }
     fit = [i for i in range(len(clips)) if i not in validation]
     return np.array(fit), np.array(sorted(validation))
-
-
-def standardiser(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Each feature's mean and spread on these clips; a constant feature keeps a spread of 1."""
-    mean, std = x.mean(0), x.std(0)
-    return mean, np.where(std > 0, std, 1)
-
-
-def output_rows(codes: list[str], model_dir: Path = MODEL_DIR) -> np.ndarray:
-    """The output layer's rows for these single-token codes, read from the weights file without
-    loading the model: [len(codes), hidden]. They are the untrained head's weights."""
-    tokenizer = AutoTokenizer.from_pretrained(model_dir)
-    ids = single_token_ids(tokenizer, codes)
-    weight_map = json.loads((model_dir / "model.safetensors.index.json").read_text())["weight_map"]
-    key = next(name for name in weight_map if name.endswith("lm_head.weight"))
-    with safe_open(model_dir / weight_map[key], framework="pt") as f:
-        return f.get_slice(key)[ids].float().numpy()
 
 
 def noul_direction(model_dir: Path = MODEL_DIR) -> np.ndarray:
@@ -192,17 +169,6 @@ def summary(x: np.ndarray, y: np.ndarray, w: np.ndarray, b: float) -> str:
     return f"accuracy {s['accuracy']:.1%}, AUC {s['auc']:.3f}"
 
 
-def style(ax, title: str, xlabel: str) -> None:
-    ax.set_facecolor(SURFACE)
-    ax.set_title(title, color=TEXT, loc="left", fontsize=11)
-    ax.set_xlabel(xlabel, color=MUTED)
-    ax.grid(color=GRID, linewidth=0.8)
-    ax.tick_params(colors=MUTED, length=0)
-    for side in ["top", "right", "left", "bottom"]:
-        ax.spines[side].set_visible(side == "bottom")
-    ax.spines["bottom"].set_color(GRID)
-
-
 def plot_training(runs: dict, path: Path) -> None:
     """Fit and validation loss per step, from zero and from the zero-shot head, for a few lambdas."""
     fig = Figure(figsize=(11, 4.2), facecolor=SURFACE)
@@ -295,7 +261,7 @@ def plot_lambdas(results: list[dict], best: float, path: Path) -> None:
 def main() -> None:
     clips = load_manifest(SMART_TURN_DIR / "train_sample.jsonl")
     y = np.array([clip["finished"] for clip in clips], dtype=np.float32)
-    x = load_vectors("train_sample")["layers"][:, -1]
+    x = load_vectors("train_sample", VECTORS_DIR)["layers"][:, -1]
     fit, val = split_fit_validation(clips)
     mean, std = standardiser(x[fit])
     z = (x - mean) / std

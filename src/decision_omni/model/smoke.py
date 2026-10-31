@@ -7,7 +7,7 @@ import json
 import time
 from pathlib import Path
 
-from decision_omni.model.decision_model import DecisionModel
+from .decision_model import DecisionModel
 
 QUESTIONS = {
     "finished": {

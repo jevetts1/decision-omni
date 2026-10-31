@@ -30,7 +30,7 @@ import numpy as np
 import pyarrow.parquet as pq
 import soundfile as sf
 
-from ...model.metrics import auc
+from ...tools.metrics import auc
 
 SMART_TURN_DIR = Path("data/smart_turn")
 LABEL_COLUMNS = ["id", "language", "synthetic", "dataset", "endpoint_bool"]

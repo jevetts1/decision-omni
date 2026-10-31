@@ -4,15 +4,16 @@ A choice head is 26 rows, one per letter A-Z, a bias per letter and a temperatur
 question it takes the logits of the question's own letters, divides them by the temperature and
 takes a softmax, in option order. The zero-shot head is the output layer's rows with no bias and a
 temperature of 1, answering exactly as `decide()` does (caching checked this to a difference of 0);
-the trained head from `train_choice.py` goes through the same code.
+the trained head from `train_head.py` goes through the same code.
 
 Reported for each head: the 500 test questions (accuracy, also when the answer is none_of_these,
 Brier score, calibration error, answers changed by rotating the options, seen and unseen speakers),
 the held-out scenario's test questions, and the length test, each next to chance and the blind
 floor (the best rule that never hears the audio, from `questions.blind_baselines`).
 
-Run from the repo root with `python -m decision_omni.model.choice_eval`. It needs no GPU. Results go
-to artifacts/choice_results.json and the length curve to artifacts/plots/choice_length.png.
+Run from the repo root with `python -m decision_omni.experiments.choice.evaluate`. It needs no GPU.
+Results go to artifacts/choice_results.json and the length curve to
+artifacts/plots/choice_length.png.
 """
 
 import json
@@ -24,14 +25,15 @@ import numpy as np
 import torch
 from matplotlib.figure import Figure
 
-from ..data.slurp.questions import NONE, answer_rates, answer_weights, blind_baselines
-from ..data.slurp.split import load_split
-from .cache_questions import VECTORS_DIR, load_questions, question_set
-from .extract import load_vectors
-from .metrics import brier, calibration_error
-from .probe import MUTED, PLOTS, SERIES, SURFACE, TEXT, output_rows, style
-from .prompts import CHOICE_CODES
-from .train_choice import HEAD
+from ...data.slurp.questions import NONE, answer_rates, answer_weights, blind_baselines
+from ...data.slurp.split import load_split
+from ...model.decision_model import output_rows
+from ...model.prompts import CHOICE_CODES
+from ...tools.metrics import brier, calibration_error
+from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
+from ...tools.vectors import load_vectors
+from .cache import VECTORS_DIR, load_questions, question_set
+from .train_head import HEAD
 
 RESULTS = Path("artifacts/choice_results.json")
 RANDOM_LETTERS_HEAD = Path("artifacts/choice_head_random_letters.pt")  # trained on random letters

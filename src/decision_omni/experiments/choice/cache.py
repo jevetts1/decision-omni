@@ -9,13 +9,13 @@ forward pass per question, not per clip. The body is frozen, so each pass is don
 Sets, built from data/slurp/questions/ by `question_set`:
 - train: 20,000 train questions, the same share of each intent (seed 0);
 - devel: every devel question;
-- test, test_rotated: the 500 baseline test questions (`evaluate.sample_questions()`), as
+- test, test_rotated: the 500 baseline test questions (`baseline.sample_questions()`), as
   generated and with their intents rotated one place;
 - iot: every test question about a recording from the held-out scenario;
 - length_test: the 500 baseline recordings with 4, 8, 16 and 26 options, and with 8 under random
   letters.
 
-Run from the repo root with `python -m decision_omni.model.cache_questions [set ...]`, every set
+Run from the repo root with `python -m decision_omni.experiments.choice.cache [set ...]`, every set
 if none is given, smallest first. Vectors go to data/slurp/vectors/<set>/, one file per 1,000
 questions; a rerun skips files already written. After caching test, the saved vectors through
 the head are checked against `decide()`.
@@ -30,12 +30,12 @@ from collections import defaultdict
 import numpy as np
 import torch
 
-from ..data.slurp.load import SLURP_DIR
-from ..data.slurp.questions import HELD_OUT_SCENARIO, scenario
-from .decision_model import DecisionModel, load_audio
-from .evaluate import AUDIO_DIR, ask, rotated, sample_questions
-from .extract import CHUNK, load_vectors, save_chunk
-from .schema import parse_question
+from ...data.slurp.load import SLURP_DIR
+from ...data.slurp.questions import HELD_OUT_SCENARIO, scenario
+from ...model.decision_model import DecisionModel, load_audio
+from ...model.schema import parse_question
+from ...tools.vectors import CHUNK, load_vectors, save_chunk
+from .baseline import AUDIO_DIR, ask, rotated, sample_questions
 
 QUESTIONS_DIR = SLURP_DIR / "questions"
 VECTORS_DIR = SLURP_DIR / "vectors"

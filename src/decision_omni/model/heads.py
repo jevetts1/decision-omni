@@ -33,8 +33,8 @@ class AnswerCodeHead(nn.Module):
 
     @classmethod
     def load(cls, path: str | Path) -> "AnswerCodeHead":
-        """A head saved by `train_choice.py`: weight [n_codes, hidden], bias [n_codes] and
-        temperature, in the hidden state's own units."""
+        """A head saved by `experiments/choice/train_head.py`: weight [n_codes, hidden], bias
+        [n_codes] and temperature, in the hidden state's own units."""
         saved = torch.load(path)
         return cls(saved["weight"], saved["bias"], saved["temperature"])
 

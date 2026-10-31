@@ -7,7 +7,7 @@ Whisper features (chunk_length 8, normalised), one ONNX pass giving P(complete).
 Sets: the 1,000-clip test sample (by source), every human_5 test clip, the cut-off test set (by
 kind of cut) and our takes as recorded and trimmed (by way of saying it).
 
-Run from the repo root with `python -m decision_omni.model.smart_turn_eval` after downloading
+Run from the repo root with `python -m decision_omni.experiments.turn.smart_turn` after downloading
 models/smart-turn-v3/smart-turn-v3.2-cpu.onnx from huggingface.co/pipecat-ai/smart-turn-v3;
 per-clip results go to artifacts/smart_turn/<set>.jsonl.
 """
@@ -21,11 +21,11 @@ import numpy as np
 import onnxruntime as ort
 from transformers import WhisperFeatureExtractor
 
-from ..data.own.prompts import OWN_DIR
-from ..data.smart_turn.sample import SMART_TURN_DIR
+from ...data.own.prompts import OWN_DIR
+from ...data.smart_turn.sample import SMART_TURN_DIR
+from ...model.decision_model import SAMPLING_RATE, load_audio
+from .baseline import load_manifest
 from .cut_probe import by_cut, scores
-from .decision_model import SAMPLING_RATE, load_audio
-from .evaluate_smart_turn import load_manifest
 
 MODEL = Path("models/smart-turn-v3/smart-turn-v3.2-cpu.onnx")
 OUT = Path("artifacts/smart_turn")

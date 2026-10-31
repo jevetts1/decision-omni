@@ -1,5 +1,5 @@
-from decision_omni.model.evaluate import rotated
-from decision_omni.model.evaluate_nisqa import expected_mos, nearest_level
+from decision_omni.experiments.choice.baseline import rotated
+from decision_omni.experiments.quality.baseline import expected_mos, nearest_level
 
 
 def test_rotated_moves_intents_and_keeps_none_last():

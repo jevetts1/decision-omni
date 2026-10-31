@@ -35,7 +35,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import soundfile as sf
 
-from ...model.metrics import auc
+from ...tools.metrics import auc
 from .sample import FRAME, HOP, SEED, SMART_TURN_DIR, trailing_silence
 
 SOURCES = ["liva_1", "midcentury_1"]

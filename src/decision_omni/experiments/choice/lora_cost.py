@@ -9,7 +9,7 @@ recomputed during the backward pass instead of kept).
 Checks: before training, the model with LoRA gives exactly the cached vectors (B starts at zero),
 and after one pass the loss on the same questions has fallen (gradients reach the LoRA matrices).
 
-Run from the repo root with `python -m decision_omni.model.lora_step`.
+Run from the repo root with `python -m decision_omni.experiments.choice.lora_cost`.
 """
 
 import gc
@@ -20,14 +20,14 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from .cache_questions import MODEL_DIR, VECTORS_DIR, question_set
-from .decision_model import DecisionModel, load_audio
-from .evaluate import AUDIO_DIR
-from .extract import load_vectors
-from .lora import ATTENTION, FEED_FORWARD, add_lora
-from .prompts import CHOICE_CODES
-from .schema import parse_question
-from .train_choice import HEAD
+from ...model.decision_model import DecisionModel, load_audio
+from ...model.lora import ATTENTION, FEED_FORWARD, add_lora
+from ...model.prompts import CHOICE_CODES
+from ...model.schema import parse_question
+from ...tools.vectors import load_vectors
+from .baseline import AUDIO_DIR
+from .cache import MODEL_DIR, VECTORS_DIR, question_set
+from .train_head import HEAD
 
 QUESTIONS = 12
 WARM_UP = 2  # steps left out of the timing: the first includes GPU setup

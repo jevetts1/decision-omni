@@ -1,11 +1,11 @@
 """Linear readouts at every saved point, to see where "finished" becomes readable (milestone 2).
 
-The same procedure as model/probe.py at each of 40 points: the four audio averages (encoder and
-projection, whole clip and last 0.5 s) and the last position after each of the 36 language-model
-layers. At each point the features are standardised on the fit clips, a probe is fitted for
-every lambda, and the lambda with the lowest validation cross-entropy is kept.
+The same procedure as experiments/turn/probe.py at each of 40 points: the four audio averages
+(encoder and projection, whole clip and last 0.5 s) and the last position after each of the 36
+language-model layers. At each point the features are standardised on the fit clips, a probe is
+fitted for every lambda, and the lambda with the lowest validation cross-entropy is kept.
 
-Run from the repo root with `python -m decision_omni.model.probe_points`; results go to
+Run from the repo root with `python -m decision_omni.experiments.turn.probe_points`; results go to
 artifacts/probe_points.json and the plot to artifacts/plots/probe_by_point.png.
 """
 
@@ -15,23 +15,13 @@ from pathlib import Path
 import numpy as np
 from matplotlib.figure import Figure
 
-from ..data.smart_turn.sample import SMART_TURN_DIR
-from .evaluate_smart_turn import load_manifest
-from .extract import load_vectors
-from .metrics import auc
-from .probe import (
-    LAMBDAS,
-    MUTED,
-    PLOTS,
-    SERIES,
-    SURFACE,
-    TEXT,
-    fit_probe,
-    scores,
-    split_fit_validation,
-    standardiser,
-    style,
-)
+from ...data.smart_turn.sample import SMART_TURN_DIR
+from ...tools.metrics import auc
+from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
+from ...tools.vectors import load_vectors, standardiser
+from .baseline import load_manifest
+from .extract import VECTORS_DIR
+from .probe import LAMBDAS, fit_probe, scores, split_fit_validation
 
 OUT = Path("artifacts/probe_points.json")
 AUDIO_POINTS = {
@@ -127,7 +117,7 @@ def plot_points(results: list[dict], zero_shot: dict, path: Path) -> None:
 def main() -> None:
     clips = load_manifest(SMART_TURN_DIR / "train_sample.jsonl")
     y = np.array([clip["finished"] for clip in clips], dtype=np.float32)
-    vectors = load_vectors("train_sample")
+    vectors = load_vectors("train_sample", VECTORS_DIR)
     fit, val = split_fit_validation(clips)
     p = vectors["p_finished"][val]
     rows = [{"p": float(pi), "finished": bool(yi)} for pi, yi in zip(p, y[val])]

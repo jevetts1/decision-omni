@@ -9,7 +9,7 @@ validation split and the probe then refitted on the whole set:
 Each is scored on our takes as recorded and trimmed to 0.3 s after the last word, next to the
 zero-shot head. Nothing from our recordings is used to fit or choose anything.
 
-Run from the repo root with `python -m decision_omni.model.own_eval` after
+Run from the repo root with `python -m decision_omni.experiments.turn.own_eval` after
 `decision_omni.data.own.manifest` and extracting both sets (`extract recordings data/own`,
 `extract trimmed data/own`). The plot goes to artifacts/plots/own_benchmark.png.
 """
@@ -20,12 +20,13 @@ from pathlib import Path
 import numpy as np
 from matplotlib.figure import Figure
 
-from ..data.own.prompts import OWN_DIR
-from ..data.smart_turn.sample import SMART_TURN_DIR
+from ...data.own.prompts import OWN_DIR
+from ...data.smart_turn.sample import SMART_TURN_DIR
+from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
+from .baseline import load_manifest
 from .cut_probe import fitted, scores, split_pairs
-from .evaluate_smart_turn import load_manifest
 from .extract import VECTORS_DIR
-from .probe import MUTED, PLOTS, SERIES, SURFACE, TEXT, length_weights, split_fit_validation, style
+from .probe import length_weights, split_fit_validation
 from .probe_points import best_probe
 
 POINTS = {
