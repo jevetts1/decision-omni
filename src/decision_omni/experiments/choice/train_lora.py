@@ -44,6 +44,7 @@ DEVEL_SIZE = 2000
 DEVEL_EVERY = 5000  # training questions between devel checks
 PRINT_EVERY = 500
 SEED = 0
+CONFIG = {"rank": RANK, "alpha": ALPHA, "targets": TARGETS}  # saved with each checkpoint
 
 
 def lora_model() -> tuple[DecisionModel, list[torch.nn.Parameter]]:
@@ -56,6 +57,19 @@ def lora_model() -> tuple[DecisionModel, list[torch.nn.Parameter]]:
     for parameter in parameters:
         parameter.requires_grad_(True)
     return model, parameters
+
+
+def load_lora(path: Path = OUT / "best.pt") -> DecisionModel:
+    """The model with the LoRA matrices, choice head and temperature saved by a finished run,
+    ready to answer (nothing trainable)."""
+    saved = torch.load(path)
+    if saved.get("config", CONFIG) != CONFIG:
+        raise ValueError(f"{path} was trained with {saved['config']}, not {CONFIG}")
+    model, _ = lora_model()
+    load_trainable(model, saved["trainable"])
+    model.heads["choice"].temperature.fill_(saved["temperature"])
+    model.requires_grad_(False)
+    return model
 
 
 def trainable_state(model: torch.nn.Module) -> dict[str, torch.Tensor]:
@@ -120,7 +134,7 @@ def train(model, parameters, train_rows, devel_rows, writers, resume: dict | Non
         scores = devel_scores(model, devel_rows, devel_targets)
         for name, value in scores.items():
             writers["devel"].add_scalar(name, value, seen)
-        state = {"trainable": trainable_state(model), "seen": seen}
+        state = {"trainable": trainable_state(model), "seen": seen, "config": CONFIG}
         if scores["cross_entropy"] < best:
             best = scores["cross_entropy"]
             torch.save(state, OUT / "best.pt")

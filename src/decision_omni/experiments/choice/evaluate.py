@@ -32,11 +32,12 @@ from ...model.prompts import CHOICE_CODES
 from ...tools.metrics import brier, calibration_error
 from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
 from ...tools.vectors import load_vectors
-from .cache import VECTORS_DIR, load_questions, question_set
+from .cache import LORA_VECTORS_DIR, VECTORS_DIR, load_questions, question_set
 from .train_head import HEAD
 
 RESULTS = Path("artifacts/choice_results.json")
 RANDOM_LETTERS_HEAD = Path("artifacts/choice_head_random_letters.pt")  # trained on random letters
+LORA = Path("artifacts/lora/best.pt")  # from train_lora.py; its vectors from evaluate_lora.py
 SETS = ["test", "test_rotated", "iot", "length_test"]
 LENGTHS = (4, 8, 16, 26)
 
@@ -60,6 +61,25 @@ def trained_head(path: Path = HEAD, label: str = "trained") -> dict:
         "bias": saved["bias"].numpy(),
         "temperature": saved["temperature"],
     }
+
+
+def lora_head(path: Path = LORA) -> dict:
+    """The head trained with LoRA, read with the vectors the LoRA body gave (evaluate_lora.py)."""
+    saved = torch.load(path)
+    return {
+        "name": "LoRA + head",
+        "weight": saved["trainable"]["heads.choice.weight"].numpy(),
+        "bias": saved["trainable"]["heads.choice.bias"].numpy(),
+        "temperature": saved["temperature"],
+        "vectors": LORA_VECTORS_DIR,
+    }
+
+
+def lora_ready() -> bool:
+    """A finished LoRA run (with its temperature) whose test vectors are cached."""
+    return (
+        LORA.exists() and "temperature" in torch.load(LORA) and (LORA_VECTORS_DIR / "test").exists()
+    )
 
 
 def answer(head: dict, hidden: np.ndarray, rows: list[dict]) -> list[dict]:
@@ -221,12 +241,17 @@ def plot_lengths(outs: dict[str, dict], path: Path) -> None:
 
 def main() -> None:
     floors = (answer_weights(load_split("train")), answer_rates(load_questions("train")))
-    sets = {name: (load_vectors(name, VECTORS_DIR)["hidden"], question_set(name)) for name in SETS}
+    rows = {name: question_set(name) for name in SETS}
     trained = [(RANDOM_LETTERS_HEAD, "trained on random letters"), (HEAD, "trained on A, B, C")]
     heads = [zero_shot_head()] + [
         trained_head(path, label) for path, label in trained if path.exists()
     ]
-    outs = {head["name"]: evaluate(head, sets, floors) for head in heads}
+    heads += [lora_head()] if lora_ready() else []
+    outs = {}
+    for head in heads:
+        root = head.get("vectors", VECTORS_DIR)
+        sets = {name: (load_vectors(name, root)["hidden"], rows[name]) for name in SETS}
+        outs[head["name"]] = evaluate(head, sets, floors)
     for head in heads:
         outs[head["name"]]["head"] = {
             "lambda": head.get("lambda"),

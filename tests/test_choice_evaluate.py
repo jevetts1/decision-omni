@@ -34,3 +34,16 @@ def test_bias_and_temperature_apply_before_the_softmax():
     head = {**HEAD, "bias": np.eye(26)[0] * 2.0, "temperature": 2.0}  # A gets +2, then halved
     (result,) = answer(head, HIDDEN, [{**ROW, "letters": ["C", "A"]}])
     assert result["probabilities"]["play_music"] == pytest.approx(0.5)
+
+
+def test_lora_head_reads_the_trained_head_and_its_vectors_folder(tmp_path):
+    import torch
+
+    from decision_omni.experiments.choice.cache import LORA_VECTORS_DIR
+    from decision_omni.experiments.choice.evaluate import lora_head
+
+    trainable = {"heads.choice.weight": torch.ones(26, 3), "heads.choice.bias": torch.zeros(26)}
+    torch.save({"trainable": trainable, "temperature": 1.2, "seen": 5000}, tmp_path / "best.pt")
+    head = lora_head(tmp_path / "best.pt")
+    assert head["weight"].shape == (26, 3) and head["temperature"] == 1.2
+    assert head["vectors"] == LORA_VECTORS_DIR

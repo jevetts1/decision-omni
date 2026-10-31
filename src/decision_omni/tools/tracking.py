@@ -20,7 +20,8 @@ def run_writers(
     name: str, splits: tuple[str, ...] = ("fit", "devel", "summary"), root: Path = RUNS
 ) -> dict[str, SummaryWriter]:
     folder = root / f"{datetime.now():%Y-%m-%d-%H%M%S}-{name}"
-    return {split: SummaryWriter(folder / split) for split in splits}
+    # flush every 10 s (default 120) so the dashboard follows a run closely
+    return {split: SummaryWriter(folder / split, flush_secs=10) for split in splits}
 
 
 def log_settings(writer: SummaryWriter, settings: dict, metrics: dict[str, float]) -> None:

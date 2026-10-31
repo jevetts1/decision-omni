@@ -1,0 +1,94 @@
+"""Evaluate the LoRA model from `train_lora.py` (milestone 3).
+
+LoRA changes the body, so the frozen body's cached vectors no longer apply. This runs the LoRA
+model over the test sets and saves its vectors to data/slurp/vectors_lora/<set>/ (checked against
+`decide()`), which `evaluate.py` then scores beside the frozen-body heads.
+
+It also re-checks "finished?". LoRA was trained on choice questions only, but it changes the
+hidden state every head reads. So the untrained noul head is asked "Has the speaker finished their
+turn?" on the 1,000 Smart Turn test-sample clips and the user's 210 trimmed takes, and its answers
+are compared with the frozen body's, saved with the milestone 2 vectors.
+
+Run from the repo root after `train_lora.py`:
+`uv run python -m decision_omni.experiments.choice.evaluate_lora`, then
+`uv run python -m decision_omni.experiments.choice.evaluate`. About 10 minutes. The "finished?"
+comparison goes to artifacts/lora_finished.json.
+"""
+
+import json
+import statistics
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from ...data.own.prompts import OWN_DIR
+from ...data.smart_turn.sample import SMART_TURN_DIR
+from ...model.decision_model import DecisionModel, load_audio
+from ...model.schema import parse_question
+from ...tools.metrics import auc
+from ...tools.vectors import load_vectors
+from ..turn.baseline import FINISHED, load_manifest
+from .cache import LORA_VECTORS_DIR, cache, check
+from .train_lora import load_lora
+
+SETS = ["test", "test_rotated", "iot", "length_test"]
+TURN_SETS = [
+    ("Smart Turn test sample", SMART_TURN_DIR, "test_sample"),
+    ("your takes, trimmed", OWN_DIR, "trimmed"),
+]
+RESULTS = Path("artifacts/lora_finished.json")
+
+
+@torch.inference_mode()
+def p_finished(model: DecisionModel, clips: list[dict], audio_dir: Path) -> np.ndarray:
+    """The noul head's P(finished) for each clip, asked as in milestone 2."""
+    question = parse_question(FINISHED)
+    p = []
+    for clip in clips:
+        inputs = model.inputs(question, audio=load_audio(audio_dir / clip["audio"]))
+        hidden = model.body(**inputs).last_hidden_state[:, -1]
+        p.append(model.heads["noul"](hidden).softmax(-1)[0, 0].item())
+    return np.array(p)
+
+
+def finished_scores(p: np.ndarray, clips: list[dict]) -> dict:
+    rows = [{"p": float(pi), "finished": clip["finished"]} for pi, clip in zip(p, clips)]
+    return {
+        "auc": auc(rows, "p", "finished"),
+        "accuracy": statistics.fmean((r["p"] >= 0.5) == r["finished"] for r in rows),
+        "mean_p_finished": float(p.mean()),
+    }
+
+
+def main() -> None:
+    model = load_lora()
+    for name in SETS:
+        cache(model, name, LORA_VECTORS_DIR)
+        if name == "test":
+            difference = check(model, root=LORA_VECTORS_DIR)
+            print(f"check against decide(): largest difference {difference:.1e}", flush=True)
+
+    results = {}
+    for label, root, name in TURN_SETS:
+        clips = load_manifest(root / f"{name}.jsonl")
+        frozen = load_vectors(name, root / "vectors")["p_finished"]
+        lora = p_finished(model, clips, root / name)
+        results[label] = {
+            "frozen": finished_scores(frozen, clips),
+            "lora": finished_scores(lora, clips),
+            "median_change": float(np.median(np.abs(lora - frozen))),
+        }
+        for body in ("frozen", "lora"):
+            s = results[label][body]
+            print(
+                f"{label:24} {body:7} AUC {s['auc']:.3f}  accuracy {s['accuracy']:.1%}  "
+                f"mean P(finished) {s['mean_p_finished']:.2f}",
+                flush=True,
+            )
+        print(f"{'':24} median change in P(finished) {results[label]['median_change']:.3f}")
+    RESULTS.write_text(json.dumps(results, indent=2))
+
+
+if __name__ == "__main__":
+    main()

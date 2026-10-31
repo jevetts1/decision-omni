@@ -26,6 +26,7 @@ import random
 import sys
 import time
 from collections import defaultdict
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -38,7 +39,8 @@ from ...tools.vectors import CHUNK, load_vectors, save_chunk
 from .baseline import AUDIO_DIR, ask, rotated, sample_questions
 
 QUESTIONS_DIR = SLURP_DIR / "questions"
-VECTORS_DIR = SLURP_DIR / "vectors"
+VECTORS_DIR = SLURP_DIR / "vectors"  # from the frozen body
+LORA_VECTORS_DIR = SLURP_DIR / "vectors_lora"  # from the body with LoRA (train_lora.py)
 MODEL_DIR = "models/Qwen2.5-Omni-3B"
 TRAIN_SIZE = 20_000
 SEED = 0
@@ -97,11 +99,11 @@ def question_vector(model: DecisionModel, row: dict) -> dict[str, np.ndarray]:
     return {"hidden": hidden.float().cpu().numpy(), "letters": np.array("".join(row["letters"]))}
 
 
-def cache(model: DecisionModel, name: str) -> None:
+def cache(model: DecisionModel, name: str, root: Path = VECTORS_DIR) -> None:
     rows = question_set(name)
     print(f"{name}: {len(rows):,} questions", flush=True)
     for start in range(0, len(rows), CHUNK):
-        path = VECTORS_DIR / name / f"{start:05d}.npz"
+        path = root / name / f"{start:05d}.npz"
         if path.exists():
             continue
         began = time.perf_counter()
@@ -118,10 +120,10 @@ def cache(model: DecisionModel, name: str) -> None:
 
 
 @torch.inference_mode()
-def check(model: DecisionModel, n: int = CHECKED) -> float:
+def check(model: DecisionModel, n: int = CHECKED, root: Path = VECTORS_DIR) -> float:
     """Largest difference between the saved test vectors through the head and `decide()`."""
     rows = question_set("test")[:n]
-    hidden = torch.from_numpy(load_vectors("test", VECTORS_DIR)["hidden"][:n]).to(model.device)
+    hidden = torch.from_numpy(load_vectors("test", root)["hidden"][:n]).to(model.device)
     worst = 0.0
     for row, h in zip(rows, hidden):
         codes = range(len(row["question"]["criteria"]))
