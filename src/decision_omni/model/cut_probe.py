@@ -82,7 +82,9 @@ def by_cut(p: np.ndarray, clips: list[dict]) -> dict:
     pair_kind = np.array([kind[clip["recording"]] for clip in clips])
     groups = {"all": np.ones(len(clips), bool)}
     groups |= {"cut at a pause": pair_kind == "pause", "cut inside speech": pair_kind == "speech"}
-    return {name: {"n": int(m.sum()), **scores(p[m], y[m])} for name, m in groups.items()}
+    return {
+        name: {"n": int(m.sum()), **scores(p[m], y[m])} for name, m in groups.items() if m.any()
+    }
 
 
 def fitted(x_fit, y_fit, lam, clip_weights=None):

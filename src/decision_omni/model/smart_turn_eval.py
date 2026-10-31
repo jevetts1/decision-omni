@@ -36,6 +36,7 @@ SETS = {  # name -> (folder, what to break the results down by)
     "cut_test": (SMART_TURN_DIR, "cut"),
     "recordings": (OWN_DIR, "way"),
     "trimmed": (OWN_DIR, "way"),
+    "paused": (OWN_DIR, "cut"),
 }
 
 
