@@ -139,7 +139,11 @@ class DecisionModel(nn.Module):
         return p[:n].tolist()
 
     def _last_hidden_state(self, question: Question, state, audio, images) -> torch.Tensor:
-        """Hidden state at the position where the answer code would be generated: [1, hidden].
+        """Hidden state at the position where the answer code would be generated: [1, hidden]."""
+        return self.body(**self.inputs(question, state, audio, images)).last_hidden_state[:, -1]
+
+    def inputs(self, question: Question, state=None, audio=None, images=()) -> dict:
+        """The processor's tensors for one question, on the model's device and in its dtype.
 
         The prompt runs state, then images, then audio, then the question, so later the state and
         media can be cached and only the question rerun.
@@ -164,8 +168,7 @@ class DecisionModel(nn.Module):
             images=images or None,
             return_tensors="pt",
         )
-        inputs = {
+        return {
             name: value.to(self.device, self.dtype if value.is_floating_point() else value.dtype)
             for name, value in inputs.items()
         }
-        return self.body(**inputs).last_hidden_state[:, -1]

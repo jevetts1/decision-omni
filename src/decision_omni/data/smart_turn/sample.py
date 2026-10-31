@@ -1,7 +1,8 @@
-"""A fixed sample of Smart Turn v3.2 test clips for the zero-shot "finished?" baseline.
+"""A fixed sample of Smart Turn v3.2 clips: test clips for the "finished?" baseline, train clips
+for the linear readout.
 
 Keeps the real (not synthetic) English clips, then draws the same fraction from each source and
-label (stratified sampling), so the sample has the same mix as the test set. Each clip is written
+label (stratified sampling), so the sample has the same mix as its split. Each clip is written
 out unchanged as FLAC, so it can be played with `afplay`, and the manifest records its source,
 label, length and trailing silence.
 
@@ -9,14 +10,18 @@ It also prints blind baselines: how well clip length alone, and trailing silence
 finished from unfinished clips. If either does well, the model could score by hearing silence
 rather than tone of voice.
 
-Run from the repo root with `python -m decision_omni.data.smart_turn.sample`; it writes the clips
-to data/smart_turn/test_sample/ and the manifest to data/smart_turn/test_sample.jsonl.
+Run from the repo root with `python -m decision_omni.data.smart_turn.sample`; it writes 1,000
+test clips to data/smart_turn/test_sample/ and the manifest to data/smart_turn/test_sample.jsonl.
+`python -m decision_omni.data.smart_turn.sample train 10000` writes train_sample/ and
+train_sample.jsonl the same way, and `python -m decision_omni.data.smart_turn.sample train all
+human_5` writes every clip from one source to train_human_5/ and train_human_5.jsonl.
 """
 
 import io
 import json
 import random
 import statistics
+import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -113,21 +118,35 @@ def summarise(manifest: list[dict]) -> None:
         )
 
 
-def main(root: Path = SMART_TURN_DIR) -> None:
-    labels = real_english(load_labels("test", root))
-    sample = stratified_sample(labels)
-    flacs = clip_bytes(sample, "test", root)
-    out = root / "test_sample"
+def main(
+    split: str = "test",
+    n: int | None = SAMPLE_SIZE,
+    source: str | None = None,
+    root: Path = SMART_TURN_DIR,
+) -> None:
+    """A stratified sample of n clips, or with n None every clip; optionally from one source."""
+    labels = real_english(load_labels(split, root))
+    if source:
+        labels = [row for row in labels if row["dataset"] == source]
+    sample = stratified_sample(labels, n) if n else sorted(labels, key=lambda row: row["id"])
+    flacs = clip_bytes(sample, split, root)
+    name = f"{split}_{source or 'sample'}"
+    out = root / name
     out.mkdir(exist_ok=True)
     manifest = []
     for row in sample:
         (out / f"{row['id']}.flac").write_bytes(flacs[row["id"]])
         manifest.append(describe(row, flacs[row["id"]]))
-    with open(root / "test_sample.jsonl", "w") as f:
+    with open(root / f"{name}.jsonl", "w") as f:
         f.writelines(json.dumps(row) + "\n" for row in manifest)
-    print(f"{len(labels):,} real English test clips; sampled {len(manifest):,}")
+    print(
+        f"{len(labels):,} real English {split} clips{' from ' + source if source else ''}; kept {len(manifest):,}"
+    )
     summarise(manifest)
 
 
 if __name__ == "__main__":
-    main()
+    split = sys.argv[1] if len(sys.argv) > 1 else "test"
+    n = sys.argv[2] if len(sys.argv) > 2 else SAMPLE_SIZE
+    source = sys.argv[3] if len(sys.argv) > 3 else None
+    main(split, None if n == "all" else int(n), source)
