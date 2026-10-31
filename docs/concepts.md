@@ -99,6 +99,8 @@ NISQA's label is a **MOS** (mean opinion score): the average of 24–31 listener
 - **Frozen body + head**: train only the head. Cheapest, and it shows how much the pretrained model already knows.
 - **LoRA**: add small trainable low-rank matrices inside the frozen layers, so the body can adjust slightly at a small cost. Toddler-Jev trained 8.4M parameters this way.
 - **Full fine-tuning**: update everything; AudioJev did this. Most expensive.
+- **How LoRA works**: a frozen linear layer computes W·x; LoRA adds (α/r)·B·A·x with A of size r × d_in and B of size d_out × r, r much smaller than either. B starts at zero, so before training the model is exactly the frozen one (checked: cached vectors reproduced exactly); A starts small and random so gradients reach B from the first step. At rank 16, the attention projections of all 36 layers add 7.4M trainable numbers and the feed-forward ones 22.6M more, against 3.1B in the language model. Full fine-tuning would need gradients and Adam state for all 3B weights.
+- **Gradient checkpointing**: keep only some activations in the forward pass and recompute the rest during the backward pass. It trades time for memory: on the M5 Max, 369 ms against 209 ms per question and 10.4 GB against 11.9 GB, so it isn't needed here.
 
 ## Inside the Qwen2.5-Omni Thinker
 
