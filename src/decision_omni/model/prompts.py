@@ -1,6 +1,7 @@
 """Prompt text for each question type, and the answer codes read back for it."""
 
 import json
+from collections.abc import Sequence
 
 from .schema import Choice, Noul, Question, Score
 
@@ -18,12 +19,29 @@ def format_state(state: str | dict | list) -> str:
     return state if isinstance(state, str) else json.dumps(state, indent=2, ensure_ascii=False)
 
 
-def question_text(question: Question) -> str:
+def choice_letters(n_options: int, letters: Sequence[str] | None = None) -> list[str]:
+    """The letters that label a choice question's options, in order: A, B, C... unless given.
+    Given letters must be distinct codes, one per option."""
+    if letters is None:
+        return CHOICE_CODES[:n_options]
+    letters = list(letters)
+    if len(letters) != n_options or len(set(letters)) != n_options:
+        raise ValueError(f"need {n_options} distinct letters, got {letters}")
+    if not set(letters) <= set(CHOICE_CODES):
+        raise ValueError(f"letters must be A-Z, got {letters}")
+    return letters
+
+
+def question_text(question: Question, letters: Sequence[str] | None = None) -> str:
+    """The question as prompt text. `letters` label a choice question's options (A, B, C... if
+    not given); other question types ignore them."""
     match question:
         case Choice(instructions, criteria):
             options = [
-                f"{code}. {name}" + (f": {description}" if description else "")
-                for code, (name, description) in zip(CHOICE_CODES, criteria.items())
+                f"{letter}. {name}" + (f": {description}" if description else "")
+                for letter, (name, description) in zip(
+                    choice_letters(len(criteria), letters), criteria.items()
+                )
             ]
             return (
                 f"Question: {instructions}\n\nOptions:\n"

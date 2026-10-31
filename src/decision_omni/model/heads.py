@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 import torch
 from torch import nn
 
@@ -26,10 +28,9 @@ class AnswerCodeHead(nn.Module):
     def n_codes(self) -> int:
         return self.weight.shape[0]
 
-    def forward(self, hidden: torch.Tensor, n_options: int | None = None) -> torch.Tensor:
-        """[batch, hidden] -> [batch, n_codes]; codes past `n_options` are masked to -inf."""
+    def forward(self, hidden: torch.Tensor, codes: Sequence[int] | None = None) -> torch.Tensor:
+        """[batch, hidden] -> [batch, len(codes)]: the logits of the codes a question uses, in
+        its order (every code if None). A softmax over them is the same as masking every other
+        code to -inf."""
         logits = hidden.to(self.weight.dtype) @ self.weight.T
-        if n_options is not None and n_options < self.n_codes:
-            masked = torch.arange(self.n_codes, device=logits.device) >= n_options
-            logits = logits.masked_fill(masked, float("-inf"))
-        return logits
+        return logits if codes is None else logits[:, list(codes)]

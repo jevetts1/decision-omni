@@ -6,7 +6,7 @@ from torch import nn
 
 from decision_omni.model.confidence import choice_confidence, score_confidence
 from decision_omni.model.heads import AnswerCodeHead
-from decision_omni.model.prompts import question_text
+from decision_omni.model.prompts import choice_letters, question_text
 from decision_omni.model.schema import Choice, Noul, Score, parse_question
 
 
@@ -44,11 +44,17 @@ def test_head_scores_bfloat16_hidden_states_in_float32():
     assert torch.equal(logits, hidden.float() @ lm_head.weight[[3, 7]].float().T)
 
 
-def test_head_masks_unused_codes():
+def test_head_scores_only_the_question_codes_in_its_order():
     head = AnswerCodeHead(torch.randn(4, 8))
-    logits = head(torch.randn(1, 8), n_options=2)
-    assert torch.isfinite(logits[0, :2]).all()
-    assert all(math.isinf(x) for x in logits[0, 2:].tolist())
+    hidden = torch.randn(1, 8)
+    assert torch.equal(head(hidden, [2, 0]), head(hidden)[:, [2, 0]])
+
+
+def test_selecting_codes_matches_masking_the_rest():
+    head = AnswerCodeHead(torch.randn(4, 8))
+    hidden = torch.randn(1, 8)
+    masked = head(hidden).masked_fill(torch.tensor([False, True, False, True]), -math.inf)
+    assert torch.allclose(head(hidden, [0, 2]).softmax(-1), masked.softmax(-1)[:, [0, 2]])
 
 
 def test_parse_question_types():
@@ -86,3 +92,14 @@ def test_parse_question_rejects(raw):
 def test_choice_prompt_lists_lettered_options():
     text = question_text(Choice("Which team?", {"billing": "Money", "other": None}))
     assert "A. billing: Money\nB. other\n" in text
+
+
+def test_choice_prompt_takes_given_letters():
+    text = question_text(Choice("Which team?", {"billing": "Money", "other": None}), ["Q", "C"])
+    assert "Q. billing: Money\nC. other\n" in text
+
+
+@pytest.mark.parametrize("letters", [["A"], ["A", "A"], ["A", "1"]])
+def test_choice_letters_rejects(letters):
+    with pytest.raises(ValueError):
+        choice_letters(2, letters)

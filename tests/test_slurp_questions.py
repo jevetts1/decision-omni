@@ -2,11 +2,14 @@ from decision_omni.data.slurp.questions import (
     HELD_OUT_SCENARIO,
     MAX_OPTIONS,
     NONE,
+    answer_letter,
     answer_weights,
     intent_question,
     option_count,
     question_rows,
+    with_letters,
 )
+from decision_omni.model.prompts import CHOICE_CODES
 from decision_omni.model.schema import parse_question
 
 WEIGHTS = {f"scenario{i}_action{j}": 10 + i for i in range(10) for j in range(3)}
@@ -52,6 +55,20 @@ def test_question_is_fixed_per_recording():
 
 def test_question_parses_as_a_choice():
     assert parse_question(QUESTIONS[0]["question"]).instructions == "What does the speaker want?"
+
+
+def test_random_letters_are_distinct_and_use_every_answer_code():
+    lettered = [with_letters(q, at_random=True) for q in QUESTIONS]
+    for q in lettered:
+        letters = q["letters"]
+        assert len(letters) == len(set(letters)) == len(q["question"]["criteria"])
+    assert {answer_letter(q) for q in lettered} == set(CHOICE_CODES)
+    assert with_letters(QUESTIONS[0], at_random=True) == lettered[0]
+
+
+def test_letters_in_order_start_at_a():
+    q = with_letters(QUESTIONS[0], at_random=False)
+    assert q["letters"] == CHOICE_CODES[: len(q["question"]["criteria"])]
 
 
 SPLIT_ROWS = [

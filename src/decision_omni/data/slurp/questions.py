@@ -12,7 +12,11 @@ Everything is seeded by the recording's audio path. Whether the answer is `none_
 the order its distractors are drawn in depend only on the recording, and the number of options
 has a seed of its own, so a longer list for the same recording keeps every option of a shorter
 one. The length test uses this: the 500 baseline test recordings, each asked with 4, 8, 16 and
-26 options.
+26 options, and with 8 options again under random letters.
+
+Each question row also stores the letters that label its options (`letters`). Train and devel
+use distinct letters drawn at random from A-Z, so every answer code is trained equally and no
+letter is tied to a position or to none_of_these; test uses A, B, C..., as `decide()` does.
 
 HELD_OUT_SCENARIO is left out of train and devel entirely, as answers and as options, to test
 whether the trained head handles intents it never saw. Test keeps every scenario. Train keeps
@@ -28,18 +32,26 @@ import random
 from collections import Counter
 from pathlib import Path
 
+from ...model.prompts import CHOICE_CODES
 from .load import SLURP_DIR
 from .split import load_split
 
 SEED = 0
 INSTRUCTIONS = "What does the speaker want?"
 NONE = "none_of_these"
-MAX_OPTIONS = 26  # including none_of_these; one letter code per option, A-Z
+MAX_OPTIONS = len(CHOICE_CODES)  # including none_of_these; one letter per option, A-Z
 OPTION_RANGES = {"train": (2, MAX_OPTIONS), "devel": (2, MAX_OPTIONS), "test": (4, 8)}
+RANDOM_LETTERS = {"train": True, "devel": True, "test": False}
 NONE_RATE = 0.15
 HELD_OUT_SCENARIO = "iot"
 LENGTH_TEST_SIZE = 500  # the same recordings as model.evaluate.sample_questions()
-LENGTH_TEST_OPTIONS = (4, 8, 16, 26)
+LENGTH_TEST = [
+    (4, False),
+    (8, False),
+    (16, False),
+    (26, False),
+    (8, True),
+]  # options, random letters
 
 
 def scenario(intent: str) -> str:
@@ -104,10 +116,30 @@ def intent_question(row: dict, weights: dict[str, int], n_options: int) -> dict:
     return {**row, "question": question, "answer": answer}
 
 
+def with_letters(question: dict, at_random: bool) -> dict:
+    """The question with the letters that label its options: A, B, C... in order, or distinct
+    letters drawn at random from A-Z in random order. In training, random letters use every
+    answer code equally and tie no letter to a position or to none_of_these."""
+    n = len(question["question"]["criteria"])
+    if at_random:
+        letters = random.Random(f"{SEED}:{question['audio']}:letters:{n}").sample(CHOICE_CODES, n)
+    else:
+        letters = CHOICE_CODES[:n]
+    return {**question, "letters": letters}
+
+
+def answer_letter(question: dict) -> str:
+    return question["letters"][list(question["question"]["criteria"]).index(question["answer"])]
+
+
 def length_test(test_rows: list[dict], weights: dict[str, int]) -> list[dict]:
-    """The baseline's test recordings, each asked once per length in LENGTH_TEST_OPTIONS."""
+    """The baseline's test recordings, each asked once per version in LENGTH_TEST."""
     rows = random.Random(SEED).sample(test_rows, LENGTH_TEST_SIZE)
-    return [intent_question(row, weights, n) for row in rows for n in LENGTH_TEST_OPTIONS]
+    return [
+        with_letters(intent_question(row, weights, n), at_random)
+        for row in rows
+        for n, at_random in LENGTH_TEST
+    ]
 
 
 def answer_rates(questions: list[dict]) -> dict[str, float]:
@@ -164,6 +196,12 @@ def summarise(questions: list[dict], weights: dict[str, int], rates: dict[str, f
         f"  {HELD_OUT_SCENARIO} recordings: {held_out_recordings:,}; "
         f"questions with a {HELD_OUT_SCENARIO} option: {held_out_options:,}"
     )
+    letters = Counter(answer_letter(q) for q in questions)
+    shares = {letter: letters[letter] / len(questions) for letter in CHOICE_CODES}
+    print(
+        f"  answer letter: A {shares['A']:.1%}, Z {shares['Z']:.1%}, "
+        f"range {min(shares.values()):.1%}-{max(shares.values()):.1%}"
+    )
     scores = blind_baselines(questions, weights, rates)
     print("  blind: " + ", ".join(f"{name} {score:.1%}" for name, score in scores.items()))
 
@@ -175,7 +213,10 @@ def main(root: Path = SLURP_DIR) -> None:
     weights = {"train": seen, "devel": seen, "test": every, "length_test": every}
     questions = {
         name: [
-            intent_question(row, weights[name], option_count(row, *OPTION_RANGES[name]))
+            with_letters(
+                intent_question(row, weights[name], option_count(row, *OPTION_RANGES[name])),
+                RANDOM_LETTERS[name],
+            )
             for row in question_rows(name, rows)
         ]
         for name, rows in split.items()
@@ -189,10 +230,15 @@ def main(root: Path = SLURP_DIR) -> None:
         summarise(rows, weights[name], rates)
         with open(out / f"{name}.jsonl", "w") as f:
             f.writelines(json.dumps(q, ensure_ascii=False) + "\n" for q in rows)
-    for n in LENGTH_TEST_OPTIONS:
-        print(f"length_test, {n} options:")
-        same_length = [q for q in questions["length_test"] if len(q["question"]["criteria"]) == n]
-        summarise(same_length, every, rates)
+    for n, at_random in LENGTH_TEST:
+        print(f"length_test, {n} options, letters {'at random' if at_random else 'in order'}:")
+        version = [
+            q
+            for q in questions["length_test"]
+            if len(q["question"]["criteria"]) == n
+            and (q["letters"] != CHOICE_CODES[:n]) == at_random
+        ]
+        summarise(version, every, rates)
 
 
 if __name__ == "__main__":

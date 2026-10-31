@@ -135,18 +135,20 @@ class DecisionModel(nn.Module):
                 }
 
     def _probabilities(self, kind: str, hidden: torch.Tensor, n: int | None = None) -> list[float]:
-        p = self.heads[kind](hidden, n).softmax(-1)[0]
-        return p[:n].tolist()
+        """Probabilities of the first n codes (all codes if None), in order."""
+        codes = None if n is None else range(n)
+        return self.heads[kind](hidden, codes).softmax(-1)[0].tolist()
 
     def _last_hidden_state(self, question: Question, state, audio, images) -> torch.Tensor:
         """Hidden state at the position where the answer code would be generated: [1, hidden]."""
         return self.body(**self.inputs(question, state, audio, images)).last_hidden_state[:, -1]
 
-    def inputs(self, question: Question, state=None, audio=None, images=()) -> dict:
+    def inputs(self, question: Question, state=None, audio=None, images=(), letters=None) -> dict:
         """The processor's tensors for one question, on the model's device and in its dtype.
 
         The prompt runs state, then images, then audio, then the question, so later the state and
-        media can be cached and only the question rerun.
+        media can be cached and only the question rerun. `letters` label a choice question's
+        options (A, B, C... if not given), as in training with random letters.
         """
         content = []
         if state is not None:
@@ -154,7 +156,7 @@ class DecisionModel(nn.Module):
         content += [{"type": "image"} for _ in images]
         if audio is not None:
             content.append({"type": "audio"})
-        content.append({"type": "text", "text": question_text(question)})
+        content.append({"type": "text", "text": question_text(question, letters)})
         messages = [
             {"role": "system", "content": [{"type": "text", "text": SYSTEM_PROMPT}]},
             {"role": "user", "content": content},
