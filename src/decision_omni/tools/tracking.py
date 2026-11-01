@@ -5,7 +5,7 @@ Each run gets a folder runs/<date>-<time>-<name>/ with one writer per split ("fi
 "devel" shows the two curves on one chart. "summary" holds a run's settings and final numbers.
 
 View every run with `uv run tensorboard --logdir runs`, then open http://localhost:6006. The
-curves refresh while a run trains.
+curves refresh while a run trains. Evaluation plots go under the Images tab (`log_figure`).
 """
 
 from datetime import datetime
@@ -35,6 +35,11 @@ def log_settings(writer: SummaryWriter, settings: dict, metrics: dict[str, float
     writer.add_hparams(
         simple, {f"final/{key}": value for key, value in metrics.items()}, run_name="."
     )
+
+
+def log_figure(writer: SummaryWriter, tag: str, figure) -> None:
+    """A matplotlib figure under TensorBoard's Images tab, kept open so it can still be saved."""
+    writer.add_figure(tag, figure, close=False)
 
 
 def close(writers: dict[str, SummaryWriter]) -> None:

@@ -55,3 +55,48 @@ def test_paired_bootstrap_sees_a_consistent_gain_and_no_gain():
     diff, low, _ = paired_bootstrap(lambda i: b[i].mean() - a[i].mean(), 100)
     assert diff == pytest.approx(0.15) and low > 0
     assert paired_bootstrap(lambda i: a[i].mean() - a[i].mean(), 100) == (0.0, 0.0, 0.0)
+
+
+def test_cluster_bootstrap_counts_copies_once():
+    import numpy as np
+
+    from decision_omni.tools.metrics import paired_bootstrap
+
+    rng = np.random.default_rng(1)
+    a = rng.integers(0, 2, 50).astype(float)
+    b = rng.integers(0, 2, 50).astype(float)
+    a, b = np.repeat(a, 2), np.repeat(b, 2)  # every item twice, like a take on two microphones
+    clusters = np.repeat(np.arange(50), 2)
+    difference = lambda i: b[i].mean() - a[i].mean()
+    _, low, high = paired_bootstrap(difference, 100)
+    _, low_c, high_c = paired_bootstrap(difference, 100, clusters=clusters)
+    assert high_c - low_c > 1.2 * (high - low)
+
+
+RESULTS = [  # top option, its probability, the answer
+    {"top": "A", "top_probability": 0.95, "answer": "A"},  # right
+    {"top": "B", "top_probability": 0.90, "answer": "C"},  # wrong action
+    {"top": "A", "top_probability": 0.80, "answer": "A"},  # right
+    {"top": "none", "top_probability": 0.70, "answer": "A"},  # missed: doesn't act
+    {"top": "B", "top_probability": 0.60, "answer": "none"},  # acts on nothing: wrong
+]
+
+
+def test_selective_curve_threshold_and_right_actions():
+    from decision_omni.tools.metrics import (
+        right_at_cap,
+        selective,
+        selective_curve,
+        threshold_for,
+    )
+
+    p, wrong, right = selective_curve(RESULTS, "none")
+    assert p.tolist() == [0.95, 0.90, 0.80, 0.60]
+    assert wrong.tolist() == [0.0, 0.2, 0.2, 0.4]  # out of all 5 questions
+    assert right.tolist() == [0.25, 0.25, 0.5, 0.5]  # out of the 4 with a real answer
+    assert threshold_for(RESULTS, 0.0, "none") == 0.95
+    assert threshold_for(RESULTS, 0.2, "none") == 0.80
+    assert threshold_for(RESULTS[1:], 0.0, "none") == math.inf  # the surest action is wrong
+    assert selective(RESULTS, 0.80, "none") == {"wrong_actions": 0.2, "right_actions": 0.5}
+    assert right_at_cap(RESULTS, 0.2, "none") == 0.5
+    assert right_at_cap(RESULTS, 0.0, "none") == 0.25

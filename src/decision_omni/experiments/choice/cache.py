@@ -15,6 +15,8 @@ Sets, built from data/slurp/questions/ by `question_set`:
   of training (`slurp.names`);
 - test_kind: 100 test recordings of each kind of request (800, outside `iot`), each asked for its
   kind, a grouping no run trains on (`slurp.regroup`);
+- devel_check: 2,000 devel questions, the same share of each intent (seed 0), where each model's
+  action threshold is chosen (`evaluate.py`, selective prediction);
 - iot: every test question about a recording from the held-out scenario;
 - length_test: the 500 baseline recordings with 4, 8, 16 and 26 options, and with 8 under random
   letters.
@@ -53,8 +55,12 @@ LORA_RENAMED_VECTORS_DIR = SLURP_DIR / "vectors_lora_renamed"  # train_lora.py -
 LORA_REGROUPED_VECTORS_DIR = SLURP_DIR / "vectors_lora_regrouped"  # train_lora.py --regrouped
 MODEL_DIR = "models/Qwen2.5-Omni-3B"
 TRAIN_SIZE = 20_000
+DEVEL_CHECK_SIZE = 2000
 SEED = 0
-SETS = ["test", "test_rotated", "test_renamed", "test_kind", "length_test", "iot", "devel", "train"]
+SETS = [
+    *("test", "test_rotated", "test_renamed", "test_kind", "devel_check", "length_test", "iot"),
+    *("devel", "train"),
+]
 CHECKED = 20  # test questions compared with decide()
 
 
@@ -84,6 +90,8 @@ def question_set(name: str) -> list[dict]:
             return stratified_by_intent(load_questions("train"), TRAIN_SIZE)
         case "devel" | "length_test":
             return load_questions(name)
+        case "devel_check":
+            return stratified_by_intent(load_questions("devel"), DEVEL_CHECK_SIZE)
         case "test":
             return sample_questions()
         case "test_rotated":
