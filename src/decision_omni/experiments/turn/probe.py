@@ -83,24 +83,6 @@ def mean_cross_entropy(x, y, w, b, clip_weights=None):
     return (losses * clip_weights[:, None]).sum(0) / clip_weights.sum()
 
 
-def length_weights(seconds: np.ndarray, y: np.ndarray, bins: int = 10, cap: float = 10):
-    """Clip weights that give both labels the same total weight within each length band.
-
-    The bands hold equal numbers of clips. A clip's weight is (clips in its band / 2) / (clips
-    with its label in its band), capped so a few clips can't dominate.
-    """
-    edges = np.quantile(seconds, np.linspace(0, 1, bins + 1))
-    band = np.clip(np.searchsorted(edges, seconds, side="right") - 1, 0, bins - 1)
-    weights = np.ones(len(y))
-    for b in range(bins):
-        in_band = band == b
-        for label in (0, 1):
-            mask = in_band & (y == label)
-            if mask.any():
-                weights[mask] = in_band.sum() / 2 / mask.sum()
-    return np.minimum(weights, cap)
-
-
 def fit_probe(
     x, y, lams, x_val, y_val, start=None, steps=STEPS, lr=LEARNING_RATE, clip_weights=None
 ) -> dict:

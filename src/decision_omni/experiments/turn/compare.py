@@ -27,10 +27,11 @@ from ...data.own.prompts import OWN_DIR
 from ...data.smart_turn.sample import SMART_TURN_DIR
 from ...tools.metrics import auc
 from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
+from ...tools.weights import length_weights
 from .baseline import load_manifest
 from .cut_probe import fitted, scores, split_pairs
 from .own_eval import POINTS, load_points
-from .probe import length_weights, split_fit_validation
+from .probe import split_fit_validation
 from .probe_points import best_probe
 
 OUT = Path("artifacts/turn_eval.json")

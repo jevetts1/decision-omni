@@ -5,7 +5,6 @@ from decision_omni.experiments.turn.probe import (
     cross_entropy,
     fit_probe,
     head_start,
-    length_weights,
     sklearn_probe,
     split_fit_validation,
 )
@@ -49,14 +48,6 @@ def test_side_by_side_fits_each_match_lbfgs():
         assert run["train"][-1, i] == pytest.approx(cross_entropy(x, y, w, b), abs=1e-4)
         assert run["w"][i] == pytest.approx(w, abs=1e-2)
         assert run["b"][i] == pytest.approx(b, abs=1e-2)
-
-
-def test_length_weights_balance_labels_within_each_band():
-    seconds = np.array([1.0, 1.1, 1.2, 1.3, 5.0, 5.1, 5.2, 5.3])
-    y = np.array([0, 0, 0, 1, 1, 1, 1, 0])
-    w = length_weights(seconds, y, bins=2)
-    for band in (slice(0, 4), slice(4, 8)):
-        assert w[band][y[band] == 0].sum() == pytest.approx(w[band][y[band] == 1].sum())
 
 
 def test_weighted_loss_equals_repeating_clips():

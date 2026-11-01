@@ -43,7 +43,7 @@ def points(vectors: dict) -> dict[str, np.ndarray]:
 def best_probe(x, y, fit, val, clip_weights=None) -> dict:
     """Standardise on the fit clips, fit every lambda, keep the lowest validation loss.
 
-    clip_weights, if given, weight the fit clips' losses (see probe.length_weights).
+    clip_weights, if given, weight the fit clips' losses (see tools.weights.length_weights).
 
     Returns the lambda, the validation loss and scores, and the weights and bias on the
     standardised inputs.
