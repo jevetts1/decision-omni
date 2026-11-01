@@ -34,16 +34,23 @@ from collections import Counter
 from pathlib import Path
 
 from ...model.prompts import CHOICE_CODES
+from ..choice import (
+    INSTRUCTIONS,
+    MAX_OPTIONS,
+    NONE,
+    NONE_RATE,
+    SEED,
+    answer_letter,
+    answer_rates,
+    option_intents,
+    sample_intents,
+    with_letters,
+)
 from .load import SLURP_DIR
 from .split import load_split
 
-SEED = 0
-INSTRUCTIONS = "What does the speaker want?"
-NONE = "none_of_these"
-MAX_OPTIONS = len(CHOICE_CODES)  # including none_of_these; one letter per option, A-Z
 OPTION_RANGES = {"train": (2, MAX_OPTIONS), "devel": (2, MAX_OPTIONS), "test": (4, 8)}
 RANDOM_LETTERS = {"train": False, "devel": False, "test": False}
-NONE_RATE = 0.15
 HELD_OUT_SCENARIO = "iot"
 LENGTH_TEST_SIZE = 500  # the same recordings as experiments.choice.baseline.sample_questions()
 LENGTH_TEST = [
@@ -82,20 +89,6 @@ def question_rows(name: str, rows: list[dict]) -> list[dict]:
     return [row for row in rows if is_real(row) and scenario(row["intent"]) != HELD_OUT_SCENARIO]
 
 
-def sample_intents(weights: dict[str, int], k: int, rng: random.Random, exclude=()) -> list[str]:
-    """k distinct intents in the order drawn. Each draw is in proportion to weight among the
-    intents not drawn yet, so the first j of them are themselves a draw of j."""
-    names = [name for name in weights if name not in exclude]
-    if k > len(names):
-        raise ValueError(f"asked for {k} intents, only {len(names)} to draw from")
-    chosen = []
-    for _ in range(k):
-        pick = rng.choices(names, [weights[name] for name in names])[0]
-        names.remove(pick)
-        chosen.append(pick)
-    return chosen
-
-
 def option_count(row: dict, low: int, high: int) -> int:
     """How many options a recording's question gets, from a seed of its own, so the range
     changes nothing else about the question."""
@@ -117,28 +110,6 @@ def intent_question(row: dict, weights: dict[str, int], n_options: int) -> dict:
     return {**row, "question": question, "answer": answer}
 
 
-def with_letters(question: dict, at_random: bool) -> dict:
-    """The question with the letters that label its options: A, B, C... in order, or distinct
-    letters drawn at random from A-Z in random order. In training, random letters use every
-    answer code equally and tie no letter to a position or to none_of_these."""
-    n = len(question["question"]["criteria"])
-    if at_random:
-        letters = random.Random(f"{SEED}:{question['audio']}:letters:{n}").sample(CHOICE_CODES, n)
-    else:
-        letters = CHOICE_CODES[:n]
-    return {**question, "letters": letters}
-
-
-def option_intents(question: dict) -> list[str]:
-    """The intent behind each option, in order. A renamed question (`names.renamed`) keeps them in
-    `intents`; otherwise each option is named by its intent."""
-    return question.get("intents") or list(question["question"]["criteria"])
-
-
-def answer_letter(question: dict) -> str:
-    return question["letters"][option_intents(question).index(question["answer"])]
-
-
 def length_test(test_rows: list[dict], weights: dict[str, int]) -> list[dict]:
     """The baseline's test recordings, each asked once per version in LENGTH_TEST."""
     rows = random.Random(SEED).sample(test_rows, LENGTH_TEST_SIZE)
@@ -147,16 +118,6 @@ def length_test(test_rows: list[dict], weights: dict[str, int]) -> list[dict]:
         for row in rows
         for n, at_random in LENGTH_TEST
     ]
-
-
-def answer_rates(questions: list[dict]) -> dict[str, float]:
-    """For each intent, how often it is the answer when it is shown."""
-    shown, right = Counter(), Counter()
-    for q in questions:
-        for name in option_intents(q):
-            shown[name] += 1
-            right[name] += name == q["answer"]
-    return {name: right[name] / shown[name] for name in shown}
 
 
 def blind_baselines(

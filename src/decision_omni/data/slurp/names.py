@@ -30,8 +30,8 @@ import random
 from collections import Counter
 from pathlib import Path
 
+from ..choice import DETAILS, FORMATS, NONE, SEED
 from .load import SLURP_DIR
-from .questions import NONE, SEED
 
 RENAMED_SHARE = 0.75
 
@@ -477,15 +477,6 @@ DESCRIPTIONS = {
     "iot_wemo_off": ([], ["Switch off the smart plug"]),
     "iot_wemo_on": ([], ["Switch on the smart plug"]),
 }
-
-FORMATS = {
-    "snake": "_".join,
-    "camel": lambda words: words[0] + "".join(word.capitalize() for word in words[1:]),
-    "kebab": "-".join,
-    "dotted": ".".join,
-    "spaced": " ".join,
-}
-DETAILS = ("name", "name and description", "description")
 
 
 def pick(pools: tuple[list[str], list[str]], held_out: bool, rng: random.Random) -> str:
