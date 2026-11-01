@@ -83,6 +83,16 @@ A model is **calibrated** when its stated probabilities match how often it's rig
 
 The chance that a random positive example has a larger value than a random negative one, ties counting half. 0.5 means the value says nothing about the label, 1 that it separates them perfectly, and below 0.5 that it separates them the other way round (0.20 is as informative as 0.80). It needs no threshold, so a model whose probabilities are all shifted can still score well if it ranks the examples in the right order; the smoke test gave P(finished) 0.20 and 0.32, both under 0.5, but in the right order. `auc(rows, key, label)` compares one field between rows where `label` is true and rows where it is false: clip length, trailing silence, or the model's P(finished).
 
+## Confidence intervals and the paired bootstrap
+
+A score on one test set depends on which questions happened to be in it; another set of the same kind would give a slightly different number. A **95% interval** is the range we'd plausibly see across such sets. Results are written as the difference and its interval: run 2 minus run 1 on `iot` is −0.6% [−2.3, +1.0].
+- **Reading one:** entirely above 0 means B is better, and the choice of questions doesn't explain it; including 0 means the two can't be told apart; entirely below 0 means B is worse.
+- **The bootstrap** (`tools/metrics.paired_bootstrap`) estimates the interval from the one set we have. Draw as many questions as the set holds, with replacement, so some come twice and some not at all; score the difference on that draw; repeat 2,000 times; the interval is the middle 95% of those differences (2.5th to 97.5th percentile). Nothing is rerun: each model's answers are saved once, and a draw is just a list of indices into them.
+- **Paired:** each draw takes the same questions for both models, so how hard the drawn questions are cancels out. That makes it much narrower than two separate margins. The ± after a single accuracy (92.4% ±2.3) is the unpaired version for one model.
+- **Why 2,000 draws:** they only set the simulation noise. The 2.5th percentile of 2,000 is about the 50th lowest value, stable to about a tenth of a point here; 200 draws would rest it on the 5th lowest. More draws don't narrow the interval.
+- **Why 95%:** convention; an interval that excludes 0 matches a two-sided test at the 5% level. A wider level (99%) misses more real differences, a narrower one (90%) raises more false alarms. With no real difference, about 1 comparison in 20 still excludes 0, so a report with 15 comparisons will show the odd spurious win: that's why the rules that matter are named before a run.
+- **What it leaves out:** run-to-run variation (training again with another seed could land elsewhere), and dependence between questions. The bootstrap assumes questions are independent, but SLURP records each take on a headset and a room microphone, and sentences and speakers recur, so resampling single recordings treats near-copies as separate evidence and makes intervals too narrow. Resampling whole sentences (a **cluster bootstrap**) fixes it.
+
 ## Scores against a continuous target
 
 NISQA's label is a **MOS** (mean opinion score): the average of 24–31 listeners' ratings of a clip on 1 Bad, 2 Poor, 3 Fair, 4 Good, 5 Excellent, so it is a number anywhere from 1 to 5.

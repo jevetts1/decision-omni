@@ -34,6 +34,7 @@ from ...data.slurp.questions import (
     blind_baselines,
     option_intents,
 )
+from ...data.slurp.regroup import counts, kind_of
 from ...data.slurp.split import load_split
 from ...model.decision_model import output_rows
 from ...model.prompts import CHOICE_CODES
@@ -41,6 +42,7 @@ from ...tools.metrics import brier, calibration_error, paired_bootstrap
 from ...tools.plots import MUTED, PLOTS, SERIES, SURFACE, TEXT, style
 from ...tools.vectors import load_vectors
 from .cache import (
+    LORA_REGROUPED_VECTORS_DIR,
     LORA_RENAMED_VECTORS_DIR,
     LORA_VECTORS_DIR,
     VECTORS_DIR,
@@ -56,16 +58,18 @@ LORA = Path("artifacts/lora/best.pt")  # from train_lora.py; its vectors from ev
 LORA_RUNS = [
     (LORA, LORA_VECTORS_DIR, "LoRA + head"),
     (Path("artifacts/lora_renamed/best.pt"), LORA_RENAMED_VECTORS_DIR, "LoRA renamed + head"),
+    (Path("artifacts/lora_regrouped/best.pt"), LORA_REGROUPED_VECTORS_DIR, "LoRA regrouped + head"),
 ]
-SETS = ["test", "test_rotated", "test_renamed", "iot", "length_test"]
+SETS = ["test", "test_rotated", "test_renamed", "test_kind", "iot", "length_test"]
 # the user's takes (data/own/choice.py), 4-8 options and 26; scored when a model's vectors include them
 OWN = {"own": "your takes, 4-8 options", "own_26": "your takes, 26 options"}
 PAIRED = [  # B against A
+    ("LoRA regrouped + head", "LoRA renamed + head"),
     ("LoRA renamed + head", "LoRA + head"),
     ("LoRA + head", "trained on A, B, C"),
     ("trained on A, B, C", "zero-shot"),
 ]
-PAIRED_SETS = ["test", "test_renamed", "iot", *OWN]
+PAIRED_SETS = ["test", "test_renamed", "test_kind", "iot", *OWN]
 LENGTHS = (4, 8, 16, 26)
 
 
@@ -164,14 +168,15 @@ def summary(results: list[dict], rows: list[dict], floors: tuple[dict, dict]) ->
     }
 
 
-def evaluate(head: dict, sets: dict, floors: tuple[dict, dict]) -> tuple[dict, dict]:
+def evaluate(head: dict, sets: dict, floors: tuple[dict, dict], kind_floors: tuple) -> tuple:
     """Every summary for one head, and its per-question results; `sets` maps a set's name to
-    (vectors, question rows)."""
+    (vectors, question rows). The kind-of-request test's floors use kind weights."""
     results = {name: answer(head, *sets[name]) for name in sets}
     test, length = results["test"], results["length_test"]
     out = {
         "test": summary(test, sets["test"][1], floors),
         "test_renamed": summary(results["test_renamed"], sets["test_renamed"][1], floors),
+        "test_kind": summary(results["test_kind"], sets["test_kind"][1], kind_floors),
         "iot": summary(results["iot"], sets["iot"][1], floors),
     }
     out["test"]["changed_by_rotating"] = statistics.fmean(
@@ -217,6 +222,7 @@ def report(name: str, out: dict) -> None:
         f"unseen {test['unseen']['accuracy']:.1%} (n {test['unseen']['n']})"
     )
     print(line("test, renamed (held out)", out["test_renamed"]))
+    print(line("test, kind of request", out["test_kind"]))
     print(line("iot (held out), 4-8", out["iot"]))
     for n, s in out["length"].items():
         print(line(f"length test, {n} options", s))
@@ -317,6 +323,7 @@ def renaming(results: dict[str, dict]) -> dict:
 
 def main() -> None:
     floors = (answer_weights(load_split("train")), answer_rates(load_questions("train")))
+    kind_floors = (counts(load_questions("train"), kind_of), {})
     rows = {name: question_set(name) for name in SETS + list(OWN)}
     trained = [(RANDOM_LETTERS_HEAD, "trained on random letters"), (HEAD, "trained on A, B, C")]
     heads = [zero_shot_head()] + [
@@ -328,7 +335,7 @@ def main() -> None:
         root = head.get("vectors", VECTORS_DIR)
         names = SETS + [name for name in OWN if (root / name).exists()]
         sets = {name: (load_vectors(name, root)["hidden"], rows[name]) for name in names}
-        outs[head["name"]], results[head["name"]] = evaluate(head, sets, floors)
+        outs[head["name"]], results[head["name"]] = evaluate(head, sets, floors, kind_floors)
     for head in heads:
         outs[head["name"]]["head"] = {
             "lambda": head.get("lambda"),

@@ -13,6 +13,8 @@ Sets, built from data/slurp/questions/ by `question_set`:
   generated and with their intents rotated one place;
 - test_renamed: the same 500 questions with their options renamed using only the names held out
   of training (`slurp.names`);
+- test_kind: 100 test recordings of each kind of request (800, outside `iot`), each asked for its
+  kind, a grouping no run trains on (`slurp.regroup`);
 - iot: every test question about a recording from the held-out scenario;
 - length_test: the 500 baseline recordings with 4, 8, 16 and 26 options, and with 8 under random
   letters.
@@ -38,6 +40,7 @@ from ...data.own.choice import OUT_26 as OWN_QUESTIONS_26
 from ...data.slurp.load import SLURP_DIR
 from ...data.slurp.names import renamed
 from ...data.slurp.questions import HELD_OUT_SCENARIO, scenario
+from ...data.slurp.regroup import kind_test
 from ...model.decision_model import DecisionModel, load_audio
 from ...model.schema import parse_question
 from ...tools.vectors import CHUNK, load_vectors, save_chunk
@@ -47,10 +50,11 @@ QUESTIONS_DIR = SLURP_DIR / "questions"
 VECTORS_DIR = SLURP_DIR / "vectors"  # from the frozen body
 LORA_VECTORS_DIR = SLURP_DIR / "vectors_lora"  # from the body with LoRA (train_lora.py)
 LORA_RENAMED_VECTORS_DIR = SLURP_DIR / "vectors_lora_renamed"  # train_lora.py --renamed
+LORA_REGROUPED_VECTORS_DIR = SLURP_DIR / "vectors_lora_regrouped"  # train_lora.py --regrouped
 MODEL_DIR = "models/Qwen2.5-Omni-3B"
 TRAIN_SIZE = 20_000
 SEED = 0
-SETS = ["test", "test_rotated", "test_renamed", "length_test", "iot", "devel", "train"]
+SETS = ["test", "test_rotated", "test_renamed", "test_kind", "length_test", "iot", "devel", "train"]
 CHECKED = 20  # test questions compared with decide()
 
 
@@ -86,6 +90,8 @@ def question_set(name: str) -> list[dict]:
             return [{**row, "question": rotated(row["question"])} for row in sample_questions()]
         case "test_renamed":
             return [renamed(row, held_out=True) for row in sample_questions()]
+        case "test_kind":
+            return kind_test(load_questions("test"))
         case "iot":
             return [
                 row

@@ -13,11 +13,13 @@ too, so a stopped run continues with `--resume`. At the end a temperature is fit
 questions with the best state.
 
 With `--renamed` it trains on train_renamed and devel_renamed instead (`data/slurp/names.py`:
-75% of the options renamed) and saves to artifacts/lora_renamed/.
+75% of the options renamed) and saves to artifacts/lora_renamed/. With `--regrouped` it trains on
+train_regrouped and devel_regrouped (`data/slurp/regroup.py`: half intent questions, a quarter
+asking for the area, a quarter with mixed levels) and saves to artifacts/lora_regrouped/.
 
 Run from the repo root, keeping the Mac awake:
-`caffeinate -i uv run python -m decision_omni.experiments.choice.train_lora [--renamed]`. About 3
-hours, 3.5 with `--renamed`. Progress goes to the terminal and TensorBoard (`runs/`).
+`caffeinate -i uv run python -m decision_omni.experiments.choice.train_lora [--renamed |
+--regrouped]`. About 3 hours, 3.5 with `--renamed`. Progress goes to the terminal and TensorBoard (`runs/`).
 """
 
 import math
@@ -38,6 +40,8 @@ from .train_head import HEAD, accuracy, cross_entropy, fit_temperature, targets
 
 OUT = Path("artifacts/lora")
 OUT_RENAMED = Path("artifacts/lora_renamed")  # trained with `--renamed`
+OUT_REGROUPED = Path("artifacts/lora_regrouped")  # trained with `--regrouped`
+VERSIONS = {"": OUT, "_renamed": OUT_RENAMED, "_regrouped": OUT_REGROUPED}  # file suffix: out
 RANK, ALPHA = 16, 32
 TARGETS = ATTENTION + FEED_FORWARD
 LEARNING_RATE = 1e-4
@@ -190,8 +194,8 @@ def train(
     return best
 
 
-def main(resume: bool, renamed: bool) -> None:
-    out, suffix = (OUT_RENAMED, "_renamed") if renamed else (OUT, "")
+def main(resume: bool, suffix: str) -> None:
+    out = VERSIONS[suffix]
     out.mkdir(parents=True, exist_ok=True)
     train_rows = load_questions("train" + suffix)
     random.Random(SEED).shuffle(train_rows)
@@ -235,4 +239,6 @@ def main(resume: bool, renamed: bool) -> None:
 
 
 if __name__ == "__main__":
-    main(resume="--resume" in sys.argv[1:], renamed="--renamed" in sys.argv[1:])
+    flags = sys.argv[1:]
+    suffix = "_renamed" if "--renamed" in flags else "_regrouped" if "--regrouped" in flags else ""
+    main(resume="--resume" in flags, suffix=suffix)

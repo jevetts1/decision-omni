@@ -12,9 +12,10 @@ are compared with the frozen body's, saved with the milestone 2 vectors.
 Run from the repo root after `train_lora.py`:
 `uv run python -m decision_omni.experiments.choice.evaluate_lora`, then
 `uv run python -m decision_omni.experiments.choice.evaluate`. About 10 minutes. The "finished?"
-comparison goes to artifacts/lora_finished.json. With `--renamed` it evaluates the run from
-`train_lora.py --renamed` instead: vectors in data/slurp/vectors_lora_renamed/, "finished?" in
-artifacts/lora_renamed_finished.json.
+comparison goes to artifacts/lora_finished.json. With `--renamed` or `--regrouped` it evaluates
+the run from `train_lora.py` with that flag instead: vectors in data/slurp/vectors_lora_renamed/
+or vectors_lora_regrouped/, "finished?" in artifacts/lora_renamed_finished.json or
+lora_regrouped_finished.json. A rerun skips the sets already cached.
 """
 
 import json
@@ -33,16 +34,25 @@ from ...model.schema import parse_question
 from ...tools.metrics import auc, paired_bootstrap
 from ...tools.vectors import load_vectors
 from ..turn.baseline import FINISHED, load_manifest
-from .cache import LORA_RENAMED_VECTORS_DIR, LORA_VECTORS_DIR, cache, check
-from .train_lora import OUT, OUT_RENAMED, load_lora
+from .cache import (
+    LORA_REGROUPED_VECTORS_DIR,
+    LORA_RENAMED_VECTORS_DIR,
+    LORA_VECTORS_DIR,
+    cache,
+    check,
+)
+from .train_lora import VERSIONS, load_lora
 
-SETS = ["test", "test_rotated", "test_renamed", "iot", "length_test", "own", "own_26"]
+SETS = ["test", "test_rotated", "test_renamed", "test_kind", "iot", "length_test", "own", "own_26"]
 TURN_SETS = [
     ("Smart Turn test sample", SMART_TURN_DIR, "test_sample"),
     ("your takes, trimmed", OWN_DIR, "trimmed"),
 ]
-RESULTS = Path("artifacts/lora_finished.json")
-RESULTS_RENAMED = Path("artifacts/lora_renamed_finished.json")
+VECTORS = {
+    "": LORA_VECTORS_DIR,
+    "_renamed": LORA_RENAMED_VECTORS_DIR,
+    "_regrouped": LORA_REGROUPED_VECTORS_DIR,
+}  # train_lora.py's file suffix: the run's vectors
 
 
 @torch.inference_mode()
@@ -71,13 +81,10 @@ def finished_scores(p: np.ndarray, clips: list[dict]) -> dict:
     }
 
 
-def main(renamed: bool) -> None:
-    out, vectors, results_path = (
-        (OUT_RENAMED, LORA_RENAMED_VECTORS_DIR, RESULTS_RENAMED)
-        if renamed
-        else (OUT, LORA_VECTORS_DIR, RESULTS)
-    )
-    model = load_lora(out / "best.pt")
+def main(suffix: str) -> None:
+    vectors = VECTORS[suffix]
+    results_path = Path(f"artifacts/lora{suffix}_finished.json")
+    model = load_lora(VERSIONS[suffix] / "best.pt")
     for name in SETS:
         cache(model, name, vectors)
         if name == "test":
@@ -112,4 +119,5 @@ def main(renamed: bool) -> None:
 
 
 if __name__ == "__main__":
-    main(renamed="--renamed" in sys.argv[1:])
+    flags = sys.argv[1:]
+    main("_renamed" if "--renamed" in flags else "_regrouped" if "--regrouped" in flags else "")
