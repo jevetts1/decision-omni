@@ -93,6 +93,15 @@ A score on one test set depends on which questions happened to be in it; another
 - **Why 95%:** convention; an interval that excludes 0 matches a two-sided test at the 5% level. A wider level (99%) misses more real differences, a narrower one (90%) raises more false alarms. With no real difference, about 1 comparison in 20 still excludes 0, so a report with 15 comparisons will show the odd spurious win: that's why the rules that matter are named before a run.
 - **What it leaves out:** run-to-run variation (training again with another seed could land elsewhere), and dependence between questions. The bootstrap assumes questions are independent, but SLURP records each take on a headset and a room microphone, and sentences and speakers recur, so resampling single recordings treats near-copies as separate evidence and makes intervals too narrow. Resampling whole sentences (a **cluster bootstrap**) fixes it.
 
+## Selective prediction (acting above a threshold)
+
+A harness doesn't have to act on every answer: it can act only when the top option isn't "none" and its probability clears a threshold, and otherwise ask again. A wrong action (opening the wrong app, closing a tab nobody mentioned) costs much more than asking again, so the threshold trades one for the other.
+- **Wrong actions**: actions the speaker didn't ask for, including acting when the answer is "none", as a share of all questions. **Right actions**: real commands acted on correctly, as a share of the questions that have one. Raising the threshold lowers both.
+- **The curve** (`tools/metrics.selective_curve`): right actions against wrong actions at every threshold at once, from the highest down. A better model's curve sits higher at the left, where wrong actions are rare. It's the choice version of "recall under a false-positive cap", as TurnBench ranks turn detectors.
+- **Choose the threshold on devel** (`threshold_for`: the lowest that keeps wrong actions at or under the cap), then apply it unchanged to the test sets. That checks what a harness depends on: whether a threshold set on our data keeps its promise on commands it never saw. It only can if the probabilities are calibrated there too, which is why temperature fitting matters.
+- **Best under the cap** (`right_at_cap`): the threshold chosen on the set itself. It's a best case, but it compares models without choosing a threshold, as AUC does.
+- A cap as tight as 1% is decided by a handful of errors, so its numbers have wide intervals.
+
 ## Scores against a continuous target
 
 NISQA's label is a **MOS** (mean opinion score): the average of 24–31 listeners' ratings of a clip on 1 Bad, 2 Poor, 3 Fair, 4 Good, 5 Excellent, so it is a number anywhere from 1 to 5.
