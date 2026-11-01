@@ -9,7 +9,9 @@ WARM_UP updates and then decays along a cosine.
 
 Every DEVEL_EVERY training questions it scores DEVEL_SIZE devel questions and keeps the state with
 the lowest devel cross-entropy (artifacts/lora/best.pt). The latest state is saved at each check
-too, so a stopped run continues with `--resume`. At the end a temperature is fitted on the devel
+too, so a stopped run continues with `--resume`, and every check's trained weights are kept in
+checkpoints/<questions seen>.pt (about 120 MB each), so earlier checkpoints can be scored on the
+held-out sets: one that has changed the body less may carry over to unseen intents better. At the end a temperature is fitted on the devel
 questions with the best state.
 
 With `--renamed` it trains on train_renamed and devel_renamed instead (`data/slurp/names.py`:
@@ -146,6 +148,8 @@ def train(
         for name, value in scores.items():
             writers["devel"].add_scalar(name, value, seen)
         state = {"trainable": trainable_state(model), "seen": seen, "config": CONFIG}
+        (out / "checkpoints").mkdir(exist_ok=True)
+        torch.save(state, out / "checkpoints" / f"{seen:06d}.pt")
         if scores["cross_entropy"] < best:
             best = scores["cross_entropy"]
             torch.save(state, out / "best.pt")
