@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Download the datasets for milestones 1-3 into data/ (about 69 GB), most needed first.
+# Download the datasets for milestones 1-4 into data/ (about 121 GB), most needed first.
 # Each file resumes after a dropped connection and gets a .done marker when complete, so the
 # script is safe to rerun: it skips finished files and picks up where it stopped.
 # Run: src/decision_omni/data/download_data.sh
@@ -59,5 +59,12 @@ for i in $(seq 0 82); do
   shard=$(printf "train-%05d-of-00083.parquet" "$i")
   fetch "$SMART_TURN/smart-turn-data-v3.2-train/resolve/main/data/$shard" "data/smart_turn/train/$shard"
 done
+
+# Milestone 4: speechocean762 for score questions (520 MB), STOP for choice questions (51 GB).
+fetch https://www.openslr.org/resources/101/speechocean762.tar.gz data/speechocean762/speechocean762.tar.gz
+extract data/speechocean762/speechocean762.tar.gz data/speechocean762
+
+fetch https://dl.fbaipublicfiles.com/stop/stop.tar.gz data/stop/stop.tar.gz
+extract data/stop/stop.tar.gz data/stop
 
 echo "$(date +%T) all done"
