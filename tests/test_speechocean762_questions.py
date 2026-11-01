@@ -83,8 +83,7 @@ def test_rows_render_as_score_questions_with_worded_ends(tmp_path):
         row = question_row(RECORDING, kind, "test", EXPERTS, OFFICIAL, tmp_path)
         assert row["question"]["instructions"] in rating.wordings
         text = question_text(parse_question(row["question"]))
-        assert f"0. {rating.worst}\n" in text
-        assert f"9. {rating.best}\n" in text
+        assert f"from 0 ({rating.worst}) to 9 ({rating.best})." in text
         assert row["question"]["criteria"][1:9] == [""] * 8
 
 

@@ -55,6 +55,12 @@ def question_text(question: Question, letters: Sequence[str] | None = None) -> s
                     f"\nYes means: {true or 'it is true'}\nNo means: {false or 'it is false'}\n"
                 )
             return f"Question: {instructions}\n{meanings}\nAnswer Yes or No."
+        case Score(instructions, criteria) if len(criteria) > 2 and not any(criteria[1:-1]):
+            # only the ends described: say the scale as people do (the user's choice, 2026-11-01)
+            return (
+                f"Question: {instructions}\n\nAnswer with a number from 0 ({criteria[0]}) "
+                f"to {len(criteria) - 1} ({criteria[-1]})."
+            )
         case Score(instructions, criteria):
             levels = [f"{level}. {description}" for level, description in enumerate(criteria)]
             return (

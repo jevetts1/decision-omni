@@ -74,7 +74,8 @@ def test_question_parses_as_a_ten_level_score_and_renders_both_ends():
     question = parse_question(intensity_question("1001_IEO_HAP_LO/intensity"))
     assert isinstance(question, Score) and len(question.criteria) == 10
     text = question_text(question)
-    assert "0. Not intense at all" in text and "9. Extremely intense" in text
+    assert "from 0 (Not intense at all" in text and "to 9 (Extremely intense" in text
+    assert "Levels:" not in text
 
 
 def test_wording_is_fixed_by_the_clip_and_every_wording_is_used():

@@ -11,10 +11,14 @@ about:
 - otherwise a tool drawn in proportion to how often each is the answer in train, never one of
   the clip's other requests, which the speaker does want.
 
-The held-out file asks only about held-out tools: Yes its own, No another held-out tool of its
-domain, drawn in proportion to how often each is the answer there (training never answers one).
-Every question there names a tool training never saw, so "Yes when the tool is new" gains
-nothing. Train, devel and test never name a held-out tool.
+Two files ask about the held-out clips (the user's choice, 2026-11-01: keep both):
+- heldout, strict: only held-out tools are named (Yes its own, No another held-out tool of its
+  domain, drawn in proportion to how often each is the answer there), so "Yes when the tool is
+  new" gains nothing;
+- heldout_mixed, realistic, as a harness would ask: No names a familiar tool of the domain about
+  half the time. A familiar tool there is always a No, so the file is balanced overall, not per
+  tool, and "Yes when the tool is new" is its floor.
+Train, devel and test never name a held-out tool.
 
 As for SLURP, each file is thinned to Yes and No equally often for each tool asked about
 (`noul.balanced`). Two clips appear twice in Audio2Tool's own files (same audio, same row);
@@ -33,11 +37,14 @@ from ..choice import DETAILS, FORMATS, SEED, sample_intents
 from ..noul import (
     YES_RATE,
     balanced,
+    balanced_overall,
     blind_scores,
+    familiar_and_unseen,
     intent_instructions,
     load_rows,
     noul_row,
     unbalanced_floor,
+    unseen_rule,
     write_rows,
     yes_share,
 )
@@ -141,6 +148,12 @@ def main(root: Path = AUDIO2TOOL_DIR) -> None:
     for name in SPLITS:
         summarise(name, questions[name], raw[name], clips, questions["train"])
         write_rows(root / "questions" / f"{name}_noul.jsonl", questions[name])
+    mixed_weights = {domain: familiar_and_unseen(seen[domain], unseen[domain]) for domain in unseen}
+    mixed = tool_questions(rows["heldout"], clips, mixed_weights, registry, "heldout_mixed")
+    realistic = balanced_overall(mixed)
+    summarise("heldout_mixed", realistic, mixed, clips, questions["train"])
+    print(f"  floor, Yes when the tool is new: {unseen_rule(realistic, set(HELD_OUT)):.1%}")
+    write_rows(root / "questions" / "heldout_mixed_noul.jsonl", realistic)
 
 
 if __name__ == "__main__":

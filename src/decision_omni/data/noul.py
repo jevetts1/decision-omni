@@ -81,6 +81,33 @@ def balanced(rows: list[dict]) -> list[dict]:
     return [row for row in rows if row["id"] in kept]
 
 
+def balanced_overall(rows: list[dict]) -> list[dict]:
+    """The rows thinned so Yes and No are equally common overall, for the files that name
+    familiar and unseen options together. There a familiar option is only ever a No (the
+    recording's own intent is unseen), so `balanced` would drop every question naming one."""
+    sides = {True: [], False: []}
+    for row in rows:
+        sides[row["answer"]].append(row["id"])
+    n = min(len(ids) for ids in sides.values())
+    kept = set()
+    for ids in sides.values():
+        kept.update(sorted(ids, key=lambda id_: random.Random(f"{SEED}:{id_}:keep").random())[:n])
+    return [row for row in rows if row["id"] in kept]
+
+
+def familiar_and_unseen(seen: dict[str, float], unseen: dict[str, float]) -> dict[str, float]:
+    """Distractor weights with the unseen options scaled to the same total as the familiar ones,
+    so about half the No questions name an option training has seen, as a harness would."""
+    scale = sum(seen.values()) / sum(unseen.values())
+    return {**seen, **{name: n * scale for name, n in unseen.items()}}
+
+
+def unseen_rule(rows: list[dict], unseen: set[str]) -> float:
+    """Accuracy of answering Yes exactly when the option is one training never saw: the
+    shortcut a file that names familiar and unseen options together leaves open."""
+    return sum((row["asked"] in unseen) == row["answer"] for row in rows) / len(rows)
+
+
 def yes_share(rows: list[dict]) -> float:
     return sum(row["answer"] for row in rows) / len(rows)
 

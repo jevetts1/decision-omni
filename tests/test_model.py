@@ -115,6 +115,13 @@ def test_choice_prompt_lists_lettered_options():
     assert "A. billing: Money\nB. other\n" in text
 
 
+def test_score_prompt_with_only_the_ends_described_names_the_scale_in_one_line():
+    text = question_text(Score("How noisy?", ["noisy"] + [""] * 8 + ["clean"]))
+    assert text == "Question: How noisy?\n\nAnswer with a number from 0 (noisy) to 9 (clean)."
+    listed = question_text(Score("How bad?", ["fine", "slightly", "broken"]))
+    assert "Levels:\n0. fine\n1. slightly\n2. broken" in listed
+
+
 def test_choice_prompt_takes_given_letters():
     text = question_text(Choice("Which team?", {"billing": "Money", "other": None}), ["Q", "C"])
     assert "Q. billing: Money\nC. other\n" in text

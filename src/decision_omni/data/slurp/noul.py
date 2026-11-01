@@ -24,9 +24,12 @@ Both kinds are thinned to Yes and No equally often for each thing asked about (`
 so the question text alone can't give the answer away.
 
 HELD_OUT_SCENARIO (`iot`) stays out of train and devel, as answer and as distractor; test keeps
-it. iot_noul_intent.jsonl asks only about `iot` intents, of `iot` recordings: Yes their own, No
-another `iot` intent. Every question there names an intent training never saw, so "Yes when the
-option is new" gains nothing.
+it. Two files ask about `iot` recordings only (the user's choice, 2026-11-01: keep both):
+- iot_noul_intent.jsonl, strict: only `iot` intents are named (Yes the recording's own, No another
+  `iot` intent), so "Yes when the option is new" gains nothing;
+- iot_mixed_noul_intent.jsonl, realistic, as a harness would ask: No names a familiar intent about
+  half the time. A familiar intent there is always a No, so the file is balanced overall, not per
+  intent, and "Yes when the option is new" is its floor (about 75%).
 
 Run from the repo root with `python -m decision_omni.data.slurp.noul` after
 `decision_omni.data.slurp.questions`; it reads the choice rows and data/slurp/text/, and writes
@@ -42,12 +45,15 @@ from ..choice import DETAILS, FORMATS, SEED, sample_intents
 from ..noul import (
     YES_RATE,
     balanced,
+    balanced_overall,
     blind_scores,
+    familiar_and_unseen,
     intent_instructions,
     load_rows,
     noul_row,
     rule_accuracy,
     unbalanced_floor,
+    unseen_rule,
     write_rows,
     yes_rates,
     yes_share,
@@ -342,6 +348,11 @@ def main(root: Path = SLURP_DIR) -> None:
     for name, questions in intents.items():
         summarise(name, questions, raw[name], len(rows[name]), intents["train"])
         write_rows(out / f"{name}_noul_intent.jsonl", questions)
+    mixed = intent_questions(rows["iot"], familiar_and_unseen(seen, iot), "iot_mixed")
+    realistic = balanced_overall(mixed)
+    summarise("iot_mixed", realistic, mixed, len(rows["iot"]), intents["train"])
+    print(f"  floor, Yes when the intent is new: {unseen_rule(realistic, set(iot)):.1%}")
+    write_rows(out / "iot_mixed_noul_intent.jsonl", realistic)
 
     types = {name: entity_types(name, root) for name in SPLITS}
     for split_types in types.values():

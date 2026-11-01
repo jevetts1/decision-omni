@@ -84,8 +84,7 @@ def test_rows_render_as_score_questions_with_worded_ends(tmp_path):
         text = question_text(parse_question(row["question"]))
         rating = KINDS[row["kind"]]
         assert row["question"]["instructions"] in rating.wordings
-        assert f"0. {rating.worst}\n" in text
-        assert f"9. {rating.best}\n" in text
+        assert f"from 0 ({rating.worst}) to 9 ({rating.best})." in text
 
 
 def test_wordings_are_fixed_per_clip_and_all_get_used(tmp_path):
