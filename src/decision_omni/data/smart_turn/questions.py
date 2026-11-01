@@ -18,6 +18,9 @@ Devel is about 10% of those, drawn per recording for the cut-off pairs, so a rec
 cut clips stay on one side, and per clip for human_5, which has no speaker field. The build
 refuses to run if a training recording or clip also turns up in devel or a test file.
 
+Cut clips shorter than every whole clip of their source are dropped (`without_unmatched_cuts`):
+no whole clip shares their length, so no weighting can balance them.
+
 Length still predicts the label (cut clips are shorter; human_5's unfinished clips are longer),
 so training and devel rows carry `length_weights` (tools/weights.py), which multiply each
 question's loss. They are computed within each clip source (liva_1, midcentury_1, human_5) and
@@ -100,6 +103,21 @@ def check_no_overlap(clips: list[dict], others: dict[str, list[dict]]) -> None:
         print(f"  {name}: {len(shared)} recordings or clips shared with training")
         if shared:
             raise ValueError(f"{len(shared)} training recordings or clips are also in {name}")
+
+
+def without_unmatched_cuts(clips: list[dict]) -> list[dict]:
+    """The clips minus cut clips shorter than every whole clip of their source. No whole clip
+    shares their length band, so weighting can't balance it, and length stays a cue there
+    (midcentury_1's cuts under about 1.4 s kept its weighted length AUC at 0.59)."""
+    shortest = defaultdict(lambda: float("inf"))
+    for clip in clips:
+        if clip.get("cut") == "none":
+            shortest[clip["source"]] = min(shortest[clip["source"]], clip["seconds"])
+    return [
+        clip
+        for clip in clips
+        if clip.get("cut") in (None, "none") or clip["seconds"] >= shortest[clip["source"]]
+    ]
 
 
 def source_weights(clips: list[dict]) -> np.ndarray:
@@ -223,7 +241,9 @@ def write(name: str, rows: list[dict]) -> None:
 
 
 def main() -> None:
-    pool = [clip for root, name in TRAINING for clip in load_clips(root, name)]
+    every = [clip for root, name in TRAINING for clip in load_clips(root, name)]
+    pool = without_unmatched_cuts(every)
+    print(f"dropped {len(every) - len(pool)} cut clips shorter than any whole clip of their source")
     splits = {
         split: [clip for clip in pool if split_of(clip) == split] for split in ("train", "devel")
     }

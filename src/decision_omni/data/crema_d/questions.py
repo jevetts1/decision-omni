@@ -42,18 +42,18 @@ devel and test .jsonl to data/crema_d/questions/.
 
 import csv
 import json
-import math
 import random
 import statistics
 from collections import Counter
 from pathlib import Path
+
+from ..score import end_criteria, level_counts, missing_audio, project, rmse
 
 SEED = 0
 CREMA_D_DIR = Path("data/crema_d")
 AUDIO_DIR = CREMA_D_DIR / "audio" / "data" / "AudioWAV"
 OUT_DIR = CREMA_D_DIR / "questions"
 SCALE = (0.0, 100.0)  # the raters' slider
-LEVELS = 10
 SPLIT_SHARES = {"devel": 0.1, "test": 0.1}  # by actor; the rest is train
 
 INSTRUCTIONS = [
@@ -98,15 +98,9 @@ MISMATCHED = {"1076_MTI_NEU_XX", "1076_MTI_SAD_XX", "1064_TIE_SAD_XX", "1064_IEO
 AUDIO_NAMES = {"1040_ITH_SAD_XX": "1040_ITH_SAD_X.wav"}  # misnamed in the Hugging Face mirror
 
 
-def project(value: float, scale: tuple[float, float]) -> float:
-    """A label on [low, high] moved onto 0-9, unrounded, so every question has ten levels."""
-    low, high = scale
-    return (value - low) / (high - low) * (LEVELS - 1)
-
-
 def criteria() -> list[str]:
     """Ten levels with only the ends described, as a harness would write them."""
-    return [LEAST] + [""] * (LEVELS - 2) + [MOST]
+    return end_criteria(LEAST, MOST)
 
 
 def intensity_question(clip_id: str) -> dict:
@@ -188,18 +182,6 @@ def questions(root: Path = CREMA_D_DIR, audio_dir: Path = AUDIO_DIR) -> dict[str
     return grouped
 
 
-def level_counts(scores: list[float]) -> list[int]:
-    """How many scores round to each whole level, halves rounded up."""
-    counts = [0] * LEVELS
-    for score in scores:
-        counts[math.floor(score + 0.5)] += 1
-    return counts
-
-
-def rmse(scores: list[float], guesses: list[float]) -> float:
-    return math.sqrt(statistics.fmean((s - g) ** 2 for s, g in zip(scores, guesses)))
-
-
 def group_means(rows: list[dict]) -> dict[tuple[str, str], float]:
     """Mean score for each intended emotion and level: what the actor's instruction alone
     predicts."""
@@ -248,11 +230,6 @@ def summarise(splits: dict[str, list[dict]], votes: dict[str, dict]) -> None:
         )
         n, pearson, spearman = intended_level_correlation(rows)
         print(f"  intended level on its {n} clips: Pearson {pearson:.3f}, Spearman {spearman:.3f}")
-
-
-def missing_audio(rows: list[dict]) -> list[str]:
-    paths = {Path(row["audio_dir"]) / row["audio"] for row in rows}
-    return sorted(str(path) for path in paths if not path.exists())
 
 
 def main(root: Path = CREMA_D_DIR, out: Path = OUT_DIR) -> None:

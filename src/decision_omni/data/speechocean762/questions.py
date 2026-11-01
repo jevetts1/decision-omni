@@ -1,9 +1,10 @@
 """Typed `score` questions from speechocean762, on 0-9 (milestone 4).
 
 speechocean762 (Zhang et al., Interspeech 2021; CC BY 4.0) is 5,000 English sentences read aloud
-by 250 Mandarin speakers, half of them children, each scored 0-10 by five experts. Three
-sentence-level questions per recording: pronunciation accuracy, fluency and prosody.
-Completeness is left out: 99.5% of sentences score 10, so it would teach one answer.
+by 250 Mandarin speakers, half of them children, each scored 0-10 by five experts. Two
+sentence-level questions per recording: pronunciation accuracy and fluency. Completeness is left
+out (99.5% of sentences score 10, so it would teach one answer), and so is prosody (its expert
+means correlate 0.98 with fluency's, so it would repeat fluency).
 
 Labels: `scores.json`'s sentence scores are the median of the five experts (true for all 5,000
 sentences on all three scores), so they are whole numbers. The label here is the mean of the five
@@ -13,7 +14,8 @@ unrounded.
 
 Only levels 0 and 9 are described, shortened from the README's lowest and highest bands, as a
 harness would ask; 1-8 are left empty. Each question has three wordings, one chosen per recording
-from a seed. The sentence the speaker read is kept in the row but not in the question.
+from a seed. Accuracy questions get the sentence the speaker was asked to read as their state, as
+pronunciation scoring always has the target text; fluency questions don't need it.
 
 Splits: the official train and test (no speaker in both), with devel 10% of train's 125 speakers,
 drawn with a seed from the children and the adults separately, so no speaker is in both train and
@@ -24,18 +26,19 @@ train, devel and test .jsonl to data/speechocean762/questions/.
 """
 
 import json
-import math
 import random
 import statistics
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..score import LEVELS, end_criteria, level_counts, missing_audio, project, rmse
+
 SEED = 0
 SPEECHOCEAN_DIR = Path("data/speechocean762/speechocean762")
 OUT_DIR = Path("data/speechocean762/questions")
 SCALE = (0.0, 10.0)  # every expert score is 0-10
-LEVELS = 10
 DEVEL_SHARE = 0.1
+WITH_TEXT = {"accuracy"}  # kinds whose state is the sentence the speaker was asked to read
 CHILD_AGE = 18  # speakers are 6-15 or 19-43, so any cut-off between splits them the same way
 
 
@@ -68,28 +71,7 @@ KINDS = {
         "Very broken: lots of pauses, repetition and stammering",
         "Fluent: no noticeable pauses or stammering",
     ),
-    "prosody": Rating(
-        "prosodic",
-        [
-            "How natural are the intonation and rhythm of this speech?",
-            "How native-like are the speaker's intonation, rhythm and speed?",
-            "Rate the prosody of this speech, from poor to native-like.",
-        ],
-        "Poor intonation, many pauses and stammers; cannot finish the sentence",
-        "Correct intonation at a steady speed, with rhythm, like a native speaker",
-    ),
 }
-
-
-def project(value: float, scale: tuple[float, float]) -> float:
-    """A label on [low, high] moved onto 0-9, unrounded, so every question has ten levels."""
-    low, high = scale
-    return (value - low) / (high - low) * (LEVELS - 1)
-
-
-def end_criteria(worst: str, best: str) -> list[str]:
-    """Ten levels with only the ends described, as a harness would write them."""
-    return [worst] + [""] * (LEVELS - 2) + [best]
 
 
 def read_table(path: Path) -> dict[str, str]:
@@ -154,6 +136,11 @@ def question_row(
             "instructions": rng.choice(rating.wordings),
             "criteria": end_criteria(rating.worst, rating.best),
         },
+        **(
+            {"state": f"The speaker was asked to read aloud: {recording['text']}"}
+            if kind in WITH_TEXT
+            else {}
+        ),
         "score": project(raw, SCALE),
         "raw": raw,
         "scale": list(SCALE),
@@ -170,7 +157,7 @@ def question_row(
 def questions(
     recordings: list[dict], split: str, experts: dict, official: dict, root: Path
 ) -> list[dict]:
-    """Every recording asked about all three scores."""
+    """Every recording asked about each score."""
     return [
         question_row(recording, kind, split, experts, official, root)
         for recording in recordings
@@ -187,18 +174,6 @@ def split_recordings(root: Path = SPEECHOCEAN_DIR) -> dict[str, list[dict]]:
         "devel": [r for r in train if r["speaker"] in devel],
         "test": load_recordings("test", root),
     }
-
-
-def level_counts(scores: list[float]) -> list[int]:
-    """How many scores round to each whole level, halves rounded up."""
-    counts = [0] * LEVELS
-    for score in scores:
-        counts[math.floor(score + 0.5)] += 1
-    return counts
-
-
-def rmse(scores: list[float], guess: float) -> float:
-    return math.sqrt(statistics.fmean((score - guess) ** 2 for score in scores))
 
 
 def summarise(splits: dict[str, list[dict]]) -> None:
@@ -226,11 +201,6 @@ def summarise(splits: dict[str, list[dict]]) -> None:
                 f"{statistics.pstdev(scores):>6.2f}{rmse(scores, guess[kind]):>7.2f}"
                 f"         {counts}"
             )
-
-
-def missing_audio(rows: list[dict]) -> list[str]:
-    paths = {Path(row["audio_dir"]) / row["audio"] for row in rows}
-    return sorted(str(path) for path in paths if not path.exists())
 
 
 def main(root: Path = SPEECHOCEAN_DIR, out: Path = OUT_DIR) -> None:

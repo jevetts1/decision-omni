@@ -26,19 +26,18 @@ devel and one file per test set to data/nisqa/questions/.
 
 import csv
 import json
-import math
 import random
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..score import LEVELS, end_criteria, level_counts, missing_audio, project, rmse
 from .load import NISQA_DIR, TEST_SETS, load_clips
 
 SEED = 0
 OUT_DIR = Path("data/nisqa/questions")
 SCALE = (1.0, 5.0)  # every rating is an average of listeners' 1-5 votes
-LEVELS = 10
 SPLITS = {
     "train": ["NISQA_TRAIN_SIM", "NISQA_TRAIN_LIVE"],
     "devel": ["NISQA_VAL_SIM", "NISQA_VAL_LIVE"],
@@ -111,17 +110,6 @@ KINDS = {
 }
 
 
-def project(value: float, scale: tuple[float, float]) -> float:
-    """A label on [low, high] moved onto 0-9, unrounded, so every question has ten levels."""
-    low, high = scale
-    return (value - low) / (high - low) * (LEVELS - 1)
-
-
-def end_criteria(worst: str, best: str) -> list[str]:
-    """Ten levels with only the ends described, as a harness would write them."""
-    return [worst] + [""] * (LEVELS - 2) + [best]
-
-
 def load_ratings(sets: list[str], root: Path = NISQA_DIR) -> list[dict]:
     """`load_clips` plus the four dimension ratings and their spreads, which it leaves out
     because milestone 2 only asked about overall quality."""
@@ -188,18 +176,6 @@ def questions(clips: list[dict], raters: dict, root: Path = NISQA_DIR) -> list[d
     ]
 
 
-def level_counts(scores: list[float]) -> list[int]:
-    """How many scores round to each whole level, halves rounded up."""
-    counts = [0] * LEVELS
-    for score in scores:
-        counts[math.floor(score + 0.5)] += 1
-    return counts
-
-
-def rmse(scores: list[float], guess: float) -> float:
-    return math.sqrt(statistics.fmean((score - guess) ** 2 for score in scores))
-
-
 def summarise(splits: dict[str, list[dict]]) -> None:
     """Per split and kind on 0-9: count, mean, spread, the blind baseline (RMSE of always
     guessing train's mean; on train it equals the spread) and how many scores round to each
@@ -220,11 +196,6 @@ def summarise(splits: dict[str, list[dict]]) -> None:
                 f"{statistics.pstdev(scores):>6.2f}{rmse(scores, guess[kind]):>7.2f}"
                 f"         {counts}"
             )
-
-
-def missing_audio(rows: list[dict]) -> list[str]:
-    paths = {Path(row["audio_dir"]) / row["audio"] for row in rows}
-    return sorted(str(path) for path in paths if not path.exists())
 
 
 def main(root: Path = NISQA_DIR, out: Path = OUT_DIR) -> None:

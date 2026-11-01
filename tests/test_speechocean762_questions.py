@@ -64,13 +64,16 @@ def test_load_recordings_joins_speaker_age_and_text(tmp_path):
 
 
 def test_label_is_the_experts_mean_projected_onto_0_to_9(tmp_path):
-    row = question_row(RECORDING, "prosody", "train", EXPERTS, OFFICIAL, tmp_path)
-    assert row["raters"] == [10.0, 9.0, 7.0, 8.0, 9.0]
-    assert row["raw"] == pytest.approx(8.6)
-    assert row["score"] == pytest.approx(8.6 * 0.9)
-    assert row["median"] == 9
+    row = question_row(RECORDING, "fluency", "train", EXPERTS, OFFICIAL, tmp_path)
+    assert row["raters"] == EXPERTS["0001"]["fluency"]
+    raw = sum(EXPERTS["0001"]["fluency"]) / 5
+    assert row["raw"] == pytest.approx(raw)
+    assert row["score"] == pytest.approx(raw * 0.9)
+    assert row["median"] == OFFICIAL["0001"]["fluency"]
+    assert "state" not in row
     assert row["scale"] == [0.0, 10.0]
-    assert row["std"] == pytest.approx(1.140175, abs=1e-6)
+    accuracy = question_row(RECORDING, "accuracy", "train", EXPERTS, OFFICIAL, tmp_path)
+    assert accuracy["state"] == "The speaker was asked to read aloud: WE CALL IT BEAR"
     assert row["text"] == "WE CALL IT BEAR" and row["age"] == 7 and row["speaker"] == "0001"
     assert project(10.0, (0.0, 10.0)) == 9.0 and project(0.0, (0.0, 10.0)) == 0.0
 
@@ -105,7 +108,7 @@ def test_no_speaker_is_in_both_train_and_devel(tmp_path):
     assert {r["speaker"] for r in splits["test"]} == {"9000"}
 
 
-def test_main_writes_three_questions_per_recording(tmp_path):
+def test_main_writes_two_questions_per_recording(tmp_path):
     write_split(tmp_path, "train", {f"{n:04d}": 8 if n < 10 else 30 for n in range(20)})
     write_split(tmp_path, "test", {"9000": 9})
     utts = [
@@ -126,6 +129,6 @@ def test_main_writes_three_questions_per_recording(tmp_path):
             json.loads(line)
             for line in (tmp_path / "out" / f"{split}.jsonl").read_text().splitlines()
         ]
-        assert len(rows) == recordings * 3
-        assert {row["kind"] for row in rows} == {"accuracy", "fluency", "prosody"}
+        assert len(rows) == recordings * 2
+        assert {row["kind"] for row in rows} == {"accuracy", "fluency"}
         assert {row["set"] for row in rows} == {split}

@@ -35,14 +35,8 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
-from ..crema_d.questions import (
-    group_means,
-    intensity_question,
-    level_counts,
-    missing_audio,
-    project,
-    rmse,
-)
+from ..crema_d.questions import group_means, intensity_question
+from ..score import level_counts, missing_audio, project, rmse
 
 RAVDESS_DIR = Path("data/ravdess")
 AUDIO_DIR = RAVDESS_DIR / "audio"
