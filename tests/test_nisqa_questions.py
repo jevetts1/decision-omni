@@ -124,10 +124,13 @@ def test_main_writes_one_file_per_split(tmp_path):
     lines = [clip_line(name, f"{name}-x") for group in SPLITS.values() for name in group]
     write_corpus(tmp_path, lines)
     main(tmp_path, tmp_path / "out")
+
+    def read(name):
+        path = tmp_path / "out" / f"{name}.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()]
+
     for name in SPLITS:
-        rows = [
-            json.loads(line)
-            for line in (tmp_path / "out" / f"{name}.jsonl").read_text().splitlines()
-        ]
+        # devel's clips are split between devel and the range test
+        rows = read(name) + (read("range") if name == "devel" else [])
         assert len(rows) == len(SPLITS[name]) * 5
         assert {row["set"] for row in rows} == set(SPLITS[name])

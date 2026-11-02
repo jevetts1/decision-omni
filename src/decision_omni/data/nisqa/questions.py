@@ -20,12 +20,19 @@ Splits: train = TRAIN_SIM + TRAIN_LIVE, devel = VAL_SIM + VAL_LIVE, and each of 
 test sets on its own. LIVETALK is the only set that ships each listener's ratings, so only its
 rows have `raters`.
 
+Range test: the public test sets never reach level 0 or 9 on the four dimensions, so a score head
+that keeps its answers near the middle would still look good on them. Part of devel's clips become
+a range test with about RANGE_TARGET clips at every level of every rating, filled rarest level
+first; a level with fewer clips in devel gives all it has, so devel keeps none there. A clip moves
+with all five of its questions.
+
 Run from the repo root with `python -m decision_omni.data.nisqa.questions`; it writes train,
-devel and one file per test set to data/nisqa/questions/.
+devel, range and one file per test set to data/nisqa/questions/.
 """
 
 import csv
 import json
+import math
 import random
 import statistics
 from collections import defaultdict
@@ -43,6 +50,7 @@ SPLITS = {
     "devel": ["NISQA_VAL_SIM", "NISQA_VAL_LIVE"],
     **{name: [name] for name in TEST_SETS},
 }
+RANGE_TARGET = 20  # range test clips per rating and level, where devel has that many
 DIMENSIONS = ["noi", "col", "dis", "loud"]  # the CSV columns load_clips leaves out
 LIVETALK_RATINGS = "NISQA_TEST_LIVETALK/NISQA_TEST_LIVETALK_listening_test_ratings.csv"
 LIVETALK_COLUMNS = {"mos": "QOE", "noi": "NOI", "col": "COL", "dis": "DIS", "loud": "LOU"}
@@ -138,6 +146,41 @@ def livetalk_raters(root: Path = NISQA_DIR) -> dict[str, dict[str, list[float]]]
     return raters
 
 
+def clip_levels(clip: dict) -> dict[str, int]:
+    """Each rating's whole level on 0-9, halves rounded up, as `level_counts` counts them."""
+    return {
+        kind: math.floor(project(clip[rating.column], SCALE) + 0.5)
+        for kind, rating in KINDS.items()
+    }
+
+
+def range_clips(clips: list[dict], target: int = RANGE_TARGET) -> set[str]:
+    """Audio paths of the clips that give every rating about `target` clips at each level.
+    Levels are filled rarest first, and a chosen clip counts toward all five of its ratings."""
+    cells = defaultdict(list)
+    for clip in clips:
+        for kind, level in clip_levels(clip).items():
+            cells[kind, level].append(clip["audio"])
+    rng = random.Random(SEED)
+    chosen = set()
+    for cell in sorted(cells, key=lambda cell: (len(cells[cell]), cell)):
+        have = sum(audio in chosen for audio in cells[cell])
+        pool = sorted(audio for audio in cells[cell] if audio not in chosen)
+        rng.shuffle(pool)
+        chosen.update(pool[: max(0, target - have)])
+    return chosen
+
+
+def split_range(clips: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """The splits with devel divided into devel and the range test."""
+    held = range_clips(clips["devel"])
+    return {
+        **clips,
+        "devel": [clip for clip in clips["devel"] if clip["audio"] not in held],
+        "range": [clip for clip in clips["devel"] if clip["audio"] in held],
+    }
+
+
 def question_row(clip: dict, kind: str, raters: dict | None, root: Path = NISQA_DIR) -> dict:
     """One clip asked about one rating; the wording is fixed by the clip and the kind."""
     rating = KINDS[kind]
@@ -190,6 +233,8 @@ def summarise(splits: dict[str, list[dict]]) -> None:
         print(f"  {'kind':<15}{'n':>7}{'mean':>7}{'sd':>6}{'blind':>7}  levels:{levels}")
         for kind in KINDS:
             scores = [r["score"] for r in rows if r["kind"] == kind]
+            if not scores:  # devel is empty when the range test takes all its clips
+                continue
             counts = "".join(f"{count:>6}" for count in level_counts(scores))
             print(
                 f"  {kind:<15}{len(scores):>7,}{statistics.fmean(scores):>7.2f}"
@@ -200,9 +245,8 @@ def summarise(splits: dict[str, list[dict]]) -> None:
 
 def main(root: Path = NISQA_DIR, out: Path = OUT_DIR) -> None:
     raters = livetalk_raters(root)
-    splits = {
-        name: questions(load_ratings(sets, root), raters, root) for name, sets in SPLITS.items()
-    }
+    clips = split_range({name: load_ratings(sets, root) for name, sets in SPLITS.items()})
+    splits = {name: questions(split, raters, root) for name, split in clips.items()}
     ids = [row["id"] for rows in splits.values() for row in rows]
     assert len(ids) == len(set(ids)), "question ids must be unique"
     summarise(splits)
