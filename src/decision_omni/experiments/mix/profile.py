@@ -16,8 +16,17 @@ Two possible speed-ups are measured, not assumed:
   checking that each question's hidden state matches its unbatched one.
 
 Two kinds of question: SLURP commands (2-5 s) and Smart Turn clips (up to 30 s), since the
-encoder's share should grow with the audio's length. Run from the repo root with
-`python -m decision_omni.experiments.mix.profile`; results go to artifacts/profile_step.json.
+encoder's share should grow with the audio's length.
+
+Memory: the first run swapped, because the Apple GPU allocator may grow to 1.7 times its
+recommended 40 GB before raising an error. So a batch size stops early once the driver holds more
+than MEMORY_LIMIT_GB, an out-of-memory error ends a batch size instead of the run (larger sizes
+are then skipped), and results are saved after each phase. Run from the repo root with a hard cap of 0.7 x 40 GB:
+
+    PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.7 PYTORCH_MPS_LOW_WATERMARK_RATIO=0.5 \
+        python -m decision_omni.experiments.mix.profile
+
+Results go to artifacts/profile_step.json.
 """
 
 import json
@@ -43,6 +52,7 @@ SINGLE = 24  # questions timed one at a time, per kind
 BATCHES = (2, 4, 8)
 BATCHED = 32  # questions timed per batch size, per kind
 SEED = 0
+MEMORY_LIMIT_GB = 24  # a batch size stops once the GPU driver holds more than this
 
 
 def timed(fn):
@@ -52,6 +62,14 @@ def timed(fn):
     out = fn()
     torch.mps.synchronize()
     return out, time.perf_counter() - start
+
+
+def gpu_memory() -> dict[str, float]:
+    """GB held by live tensors, and by the driver (live tensors plus the allocator's cache)."""
+    return {
+        "tensors_gb": torch.mps.current_allocated_memory() / 1e9,
+        "driver_gb": torch.mps.driver_allocated_memory() / 1e9,
+    }
 
 
 def slurp_rows(n: int) -> list[dict]:
@@ -176,6 +194,39 @@ def single_hidden(model, row: dict, audio: np.ndarray) -> torch.Tensor:
         return model.body(**batch_inputs(model, [row], [audio])).last_hidden_state[0, -1].float()
 
 
+def batch_size_run(model, rows, audios, order, size) -> dict:
+    """Seconds per question at one batch size, stopping early once memory passes the limit."""
+    seconds, gap, done, peak, stopped = 0.0, 0.0, 0, gpu_memory(), None
+    try:
+        for start in range(0, len(order), size):
+            group = order[start : start + size]
+            took, hidden = batch_step(model, [rows[i] for i in group], [audios[i] for i in group])
+            seconds += took
+            done += len(group)
+            if size > 1 and start == 0:
+                alone = torch.stack([single_hidden(model, rows[i], audios[i]) for i in group])
+                gap = float((hidden - alone).abs().max() / alone.abs().max())
+            model.zero_grad(set_to_none=True)
+            peak = max(peak, gpu_memory(), key=lambda m: m["driver_gb"])
+            if peak["driver_gb"] > MEMORY_LIMIT_GB:
+                stopped = f"driver passed {MEMORY_LIMIT_GB} GB"
+                break
+    except RuntimeError as error:  # the Apple GPU raises a plain RuntimeError when out of memory
+        if "out of memory" not in str(error):
+            raise
+        stopped = f"out of memory: {str(error).splitlines()[0]}"
+    model.zero_grad(set_to_none=True)
+    torch.mps.empty_cache()
+    return {
+        "seconds_per_question": seconds / done if done else None,
+        "questions": done,
+        "stopped": stopped,
+        "relative_gap_to_unbatched": gap,
+        "peak_memory": peak,
+        "memory_after_empty_cache": gpu_memory(),
+    }
+
+
 def batches(model, rows: list[dict]) -> dict:
     """Seconds per question at each batch size, with rows grouped by audio length, and the
     largest gap between a batched hidden state and the same question asked alone."""
@@ -183,21 +234,18 @@ def batches(model, rows: list[dict]) -> dict:
     order = sorted(range(len(rows)), key=lambda i: len(audios[i]))
     out = {}
     for size in (1, *BATCHES):
-        seconds, gap = 0.0, 0.0
-        for start in range(0, len(order), size):
-            group = order[start : start + size]
-            took, hidden = batch_step(model, [rows[i] for i in group], [audios[i] for i in group])
-            seconds += took
-            if size > 1 and start == 0:
-                alone = torch.stack([single_hidden(model, rows[i], audios[i]) for i in group])
-                gap = float((hidden - alone).abs().max() / alone.abs().max())
-            model.zero_grad(set_to_none=True)
-        out[size] = {
-            "seconds_per_question": seconds / len(rows),
-            "relative_gap_to_unbatched": gap,
-            "gpu_memory_gb": torch.mps.driver_allocated_memory() / 1e9,
-        }
-        print(f"    batch {size}: {seconds / len(rows) * 1000:.0f} ms per question", flush=True)
+        out[size] = result = batch_size_run(model, rows, audios, order, size)
+        ms = result["seconds_per_question"]
+        print(
+            f"    batch {size}: "
+            + (f"{ms * 1000:.0f} ms per question" if ms else "no batch finished")
+            + f" over {result['questions']}, peak {result['peak_memory']['driver_gb']:.1f} GB"
+            f" driver / {result['peak_memory']['tensors_gb']:.1f} GB tensors"
+            + (f", stopped: {result['stopped']}" if result["stopped"] else ""),
+            flush=True,
+        )
+        if result["stopped"]:
+            break  # a larger batch would need more memory still
     return out
 
 
@@ -210,9 +258,15 @@ def optimiser_step(parameters) -> float:
     return seconds
 
 
+def save(results: dict) -> None:
+    OUT.parent.mkdir(exist_ok=True)
+    OUT.write_text(json.dumps(results, indent=2))
+
+
 def main() -> None:
     model, parameters = lora_model()
-    results = {"optimiser_step": optimiser_step(parameters)}
+    results = {"model_memory": gpu_memory(), "optimiser_step": optimiser_step(parameters)}
+    print(f"model loaded: {results['model_memory']}", flush=True)
     print(f"optimiser step {results['optimiser_step'] * 1000:.0f} ms (once per 8 questions)")
     for kind, rows in (
         ("slurp", slurp_rows(SINGLE + BATCHED)),
@@ -225,11 +279,12 @@ def main() -> None:
             steps.append(one_question(model, row))
             model.zero_grad(set_to_none=True)
         means = {key: statistics.fmean(step[key] for step in steps) for key in steps[0]}
-        results[kind] = {"stages": means, "batches": None}
+        results[kind] = {"stages": means, "memory": gpu_memory(), "batches": None}
         print(f"{kind}: " + ", ".join(f"{k} {v:.3f}" for k, v in means.items()), flush=True)
+        print(f"    memory after single questions: {results[kind]['memory']}", flush=True)
+        save(results)
         results[kind]["batches"] = batches(model, rows[SINGLE:])
-    OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(json.dumps(results, indent=2))
+        save(results)
 
 
 if __name__ == "__main__":
