@@ -167,8 +167,10 @@ class DecisionModel(nn.Module):
         """Hidden state at the position where the answer code would be generated: [1, hidden]."""
         return self.body(**self.inputs(question, state, audio, images)).last_hidden_state[:, -1]
 
-    def inputs(self, question: Question, state=None, audio=None, images=(), letters=None) -> dict:
-        """The processor's tensors for one question, on the model's device and in its dtype.
+    def prompt(
+        self, question: Question, state=None, n_images: int = 0, audio: bool = False, letters=None
+    ) -> str:
+        """The chat text for one question, with one placeholder per image and for the audio.
 
         The prompt runs state, then images, then audio, then the question, so later the state and
         media can be cached and only the question rerun. `letters` label a choice question's
@@ -177,17 +179,21 @@ class DecisionModel(nn.Module):
         content = []
         if state is not None:
             content.append({"type": "text", "text": f"State:\n{format_state(state)}\n"})
-        content += [{"type": "image"} for _ in images]
-        if audio is not None:
+        content += [{"type": "image"} for _ in range(n_images)]
+        if audio:
             content.append({"type": "audio"})
         content.append({"type": "text", "text": question_text(question, letters)})
         messages = [
             {"role": "system", "content": [{"type": "text", "text": SYSTEM_PROMPT}]},
             {"role": "user", "content": content},
         ]
-        text = self.processor.apply_chat_template(
+        return self.processor.apply_chat_template(
             messages, add_generation_prompt=True, tokenize=False
         )
+
+    def inputs(self, question: Question, state=None, audio=None, images=(), letters=None) -> dict:
+        """The processor's tensors for one question, on the model's device and in its dtype."""
+        text = self.prompt(question, state, len(images), audio is not None, letters)
         inputs = self.processor(
             text=text,
             audio=[audio] if audio is not None else None,

@@ -24,6 +24,21 @@ def run_writers(
     return {split: SummaryWriter(folder / split, flush_secs=10) for split in splits}
 
 
+def resumed_writers(
+    folder: Path, step: int, splits: tuple[str, ...] = ("fit", "devel", "summary")
+) -> dict[str, SummaryWriter]:
+    """Writers that carry on a stopped run in its own folder from its checkpoint at `step`.
+    TensorBoard drops whatever the stopped run logged after `step`, so the curves don't double
+    back; what it logged at `step` (the checkpoint's own devel check) stays."""
+    return {
+        split: SummaryWriter(folder / split, flush_secs=10, purge_step=step + 1) for split in splits
+    }
+
+
+def run_folder(writers: dict[str, SummaryWriter]) -> Path:
+    return Path(next(iter(writers.values())).log_dir).parent
+
+
 def log_settings(writer: SummaryWriter, settings: dict, metrics: dict[str, float]) -> None:
     """A run's settings and final numbers: as a table under Text, and in the HParams tab, which
     lines runs up by their settings."""
