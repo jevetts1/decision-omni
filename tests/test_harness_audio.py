@@ -7,9 +7,9 @@ import pytest
 import soundfile as sf
 from pynput import keyboard
 
+from decision_omni.harness import turns
 from decision_omni.harness.audio import BLOCK, SAMPLE_RATE, join_blocks, level_db
 from decision_omni.harness.hotkey import DEFAULT_HOTKEY, Tap, tap_key
-from decision_omni.harness import turns
 from decision_omni.harness.turns import Turn, save_turn
 
 
