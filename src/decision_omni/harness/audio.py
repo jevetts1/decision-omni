@@ -1,5 +1,4 @@
-"""Live microphone audio for the harness: 32 ms blocks through a queue, and the last few seconds
-kept in a rolling buffer (milestone 5).
+"""Live microphone audio for the harness: 32 ms blocks through a queue (milestone 5).
 
 The audio driver calls `Microphone._callback` on its own thread every 32 ms. The callback only
 copies the block into a queue, so the driver is never kept waiting; the main loop takes blocks off
@@ -7,8 +6,8 @@ the queue and does the work (voice detection, Smart Turn, the model). If the cal
 work itself, the driver's buffer would overflow and audio would be lost.
 
 SAMPLE_RATE and BLOCK are fixed by the models that read the audio, so they aren't settings.
-Tunable values, such as how much audio the buffer keeps, come in as arguments, so one settings
-object can supply them later (milestone 5, Settings GUI).
+Tunable values, such as the hotkey, come in as arguments, so one settings object can supply them
+later (milestone 5, Settings GUI).
 
 Run from the repo root with `python -m decision_omni.harness.audio` to record 10 seconds, print
 the level each second and any driver warnings, and save the audio to data/harness/mic_check.wav.
@@ -17,8 +16,8 @@ the level each second and any driver warnings, and save the audio to data/harnes
 import math
 import queue
 import time
-from collections import deque
 from pathlib import Path
+from typing import Self
 
 import numpy as np
 import sounddevice as sd
@@ -59,7 +58,7 @@ class Microphone:
         """The next block, [512] float32 in -1 to 1; waits until the driver has delivered it."""
         return self.blocks.get()
 
-    def __enter__(self) -> "Microphone":
+    def __enter__(self) -> Self:
         self.stream.start()
         return self
 
@@ -68,21 +67,16 @@ class Microphone:
         self.stream.close()
 
 
-class RollingBuffer:
-    """The most recent `seconds` of audio; older blocks drop off the front."""
-
-    def __init__(self, seconds: float):
-        self.blocks: deque[np.ndarray] = deque(maxlen=math.ceil(seconds * SAMPLE_RATE / BLOCK))
-
-    def append(self, block: np.ndarray) -> None:
-        self.blocks.append(block)
-
-    def last(self, seconds: float) -> np.ndarray:
-        """The newest `seconds` of audio held, rounded up to whole blocks; all of it if less."""
-        n = min(math.ceil(seconds * SAMPLE_RATE / BLOCK), len(self.blocks))
-        if n == 0:
-            return np.zeros(0, dtype=np.float32)
-        return np.concatenate(list(self.blocks)[-n:])
+def join_blocks(blocks: queue.Queue) -> np.ndarray:
+    """Everything waiting in the queue, in order, as one array; empty if nothing is there.
+    Call it once the mic is closed, so no more blocks arrive while it reads."""
+    taken = []
+    while True:
+        try:
+            taken.append(blocks.get_nowait())
+        except queue.Empty:
+            break
+    return np.concatenate(taken) if taken else np.zeros(0, dtype=np.float32)
 
 
 def level_db(audio: np.ndarray) -> float:
@@ -95,18 +89,18 @@ def mic_check(seconds: float = 10.0, out: Path = CHECK_FILE) -> None:
     """Record `seconds` from the mic, print the level each second, and save the audio."""
     per_second = SAMPLE_RATE // BLOCK  # 31 blocks, 0.992 s
     n_blocks = round(seconds * SAMPLE_RATE / BLOCK)
-    buffer = RollingBuffer(seconds)
+    blocks = []
     print(f"recording {seconds:.0f} s: talk for a few seconds, then stay quiet")
     with Microphone() as mic:
         start = time.monotonic()
         for i in range(1, n_blocks + 1):
-            buffer.append(mic.read())
+            blocks.append(mic.read())
             if i % per_second == 0:
-                db = level_db(buffer.last(per_second * BLOCK / SAMPLE_RATE))
+                db = level_db(np.concatenate(blocks[-per_second:]))
                 bar = "#" * max(0, round((db + 80) / 2))  # one # per 2 dB above -80
                 print(f"  {i * BLOCK / SAMPLE_RATE:5.1f} s  {db:6.1f} dB  {bar}")
         elapsed = time.monotonic() - start
-    audio = buffer.last(seconds)
+    audio = np.concatenate(blocks)
     out.parent.mkdir(parents=True, exist_ok=True)
     sf.write(out, audio, SAMPLE_RATE)
     print(f"{n_blocks} blocks, {len(audio) / SAMPLE_RATE:.2f} s of audio in {elapsed:.2f} s")

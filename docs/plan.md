@@ -276,12 +276,12 @@ The user's order (2026-11-01): once the mixed model gives good results, build so
 A desktop harness that uses the model by prompt. Design: decisions table, Harness (the turn loop) and Harness build (serving, questions, acting, the recorder). The session logs also give milestone 6 real partial speech with known outcomes.
 
 - [x] Microphone (`harness/audio.py`): the default input at 16 kHz mono (macOS converts from the MacBook mic's 48 kHz), 512-sample blocks (32 ms) copied into a queue by the driver's callback, so the driver never waits on the harness. Mic check, 10 s while mix 1 trained: 312 blocks, no driver warnings; the fan's floor −43.9 dB against −36.0 dB for the loudest tenth of blocks (the user talking), about 8 dB apart, so loudness alone can't find speech while training runs. Record harness takes after training, with a few fan takes on purpose.
-- [ ] Hand-switched turns and session recorder, CPU only: the user starts and stops a turn by hand; each turn's audio saved with a desktop snapshot.
+- [ ] Hand-switched turns and session recorder, CPU only: the user starts and stops a turn with a global hotkey of their choice (`harness/turns.py --hotkey`, pynput's format; default a tap of right Shift on its own (the user, 2026-11-09), which types nothing in the app in front; combinations such as ⌃⌘M also work; not Enter, which they type all the time), with the mic open only during a turn; each turn's audio saved, then with a desktop snapshot. The hotkey needs the terminal to have Accessibility permission, and the app in front sees it too. Turns done 2026-11-09 (`harness/hotkey.py`, `harness/turns.py`): the user recorded two turns (2.43 s and 3.90 s) to `data/harness/turns/`; the desktop snapshot is next.
 - [ ] Actions: the list of desktop actions and the code that runs each (`open -a`, osascript), each marked reversible or not, tested by calling every action directly.
 - [ ] Harness development set: new takes recorded with `data/own/record.py`, each with a desktop snapshot.
 - [ ] Model server, with mix 1: move `load_run` from `experiments/mix/turn_devel.py` into `model/`, the server with sessions, both question formats on the development set, then the whole loop, confirming before each action.
 - [ ] Streaming (moved from milestone 6): our "finished?" and the action question at every new block, with the state and the audio so far cached so each update runs only the new audio and the question. First check that the audio encoder's output for earlier audio doesn't change when more arrives (its 2-second blocks), or the cache would be wrong. Choice questions on partial commands stay untrained until milestone 6.
-- [ ] Settings GUI (the user, 2026-11-02; later, not now): every tunable value, such as the speech threshold, the silence before a turn may end (until streaming replaces it) and the action threshold, is set automatically and can be changed by hand in a very basic GUI. Until then each tunable value comes into the code as an argument, not a constant read inside a function, so one settings object can supply them all. Values fixed by a model, such as the 16 kHz rate and Silero VAD's 512-sample block, aren't settings.
+- [ ] Settings GUI (the user, 2026-11-02; later, not now): every tunable value, such as the hotkey, the speech threshold, the silence before a turn may end (until streaming replaces it) and the action threshold, is set automatically and can be changed by hand in a very basic GUI. Until then each tunable value comes into the code as an argument, not a constant read inside a function, so one settings object can supply them all. Values fixed by a model, such as the 16 kHz rate and Silero VAD's 512-sample block, aren't settings.
 
 ## Milestone 6: partial speech
 
@@ -316,9 +316,8 @@ Handoff, 2026-11-09. Branch `milestone-4-mix` (no remote). Read `AGENTS.md` firs
 Milestone 4 is done: both mixed runs are trained, chosen and tested, and rules A, B and C are read (milestone 4 status). Mix 1 is the harness model. Nothing is running.
 
 Steps, in order (milestone 5):
-1. **Hand-switched turns**: `harness/hotkey.py` and `harness/turns.py` were written 2026-11-02, not yet walked through or run. Give the terminal Accessibility permission, then run `python -m decision_omni.harness.turns` and record a turn or two.
-2. **Session recorder**: a desktop snapshot saved with each turn's audio.
-3. **Actions**, then the **harness development set**, then the **model server** with sessions, then **streaming**.
+1. **Session recorder**: a desktop snapshot saved with each turn's audio (hand-switched turns are done).
+2. **Actions**, then the **harness development set**, then the **model server** with sessions, then **streaming**.
 
 Left over from milestone 4, not blocking the harness:
 - `download_data.sh`: add Audio2Tool, When2Call, CREMA-D, RAVDESS and RAVDESS's S1 Table.
