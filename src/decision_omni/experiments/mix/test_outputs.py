@@ -26,13 +26,15 @@ Run from the repo root, capping GPU memory as for training:
     caffeinate -i env PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.7 PYTORCH_MPS_LOW_WATERMARK_RATIO=0.5 \\
         python -m decision_omni.experiments.mix.test_outputs artifacts/lora_mix_stop [--smoke]
 
-or with `--frozen` in place of the run folder.
+or with `--frozen` or `--lora-run-2` in place of the run folder.
 
 `--smoke` asks SMOKE_QUESTIONS questions from each set into <run>/test_smoke/, to check every
 set's format runs before the real pass. `--frozen` (no run) asks the frozen body, without LoRA and
 with the zero-shot yes/no readout, the FROZEN_SETS questions into artifacts/frozen_body/test/: the
 rules compare the mixed runs' "finished?" on `test_human_5` with it, to see whether mixed
-training undid the forgetting the choice-only runs showed.
+training undid the forgetting the choice-only runs showed. `--lora-run-2` (no run) asks LoRA run 2,
+milestone 3's SLURP-only renamed run, the LORA_RUN_2_SETS questions into artifacts/lora_renamed/test/
+for rule A's pairing with mix 1: milestone 3 kept only its totals, and never asked it Audio2Tool.
 """
 
 import json
@@ -45,6 +47,7 @@ import torch
 from ...model.decision_model import DecisionModel
 from ...model.schema import MAX_CHOICE_OPTIONS
 from ..choice.cache import MODEL_DIR, question_set
+from ..choice.train_lora import load_lora
 from . import mix
 from .train import forward
 from .turn_devel import load_run
@@ -76,6 +79,16 @@ STOP_SAMPLE = 10_000
 SMOKE_QUESTIONS = 2
 FROZEN = Path("artifacts/frozen_body")
 FROZEN_SETS = ["turn_test_human_5"]
+LORA_RUN_2 = Path("artifacts/lora_renamed")
+LORA_RUN_2_SETS = [  # rule A's sets, and the devel sets their thresholds come from
+    "slurp_test",
+    "slurp_test_renamed",
+    "slurp_test_kind",
+    "slurp_iot",
+    "slurp_devel_check",
+    "audio2tool_heldout",
+    "audio2tool_devel",
+]
 
 
 def stop_sample(rows: list[dict]) -> list[dict]:
@@ -118,11 +131,14 @@ def save_outputs(model, rows: list[dict], path: Path) -> None:
                 print(f"    {n:,}/{len(rows):,}  {rate * 1000:.0f} ms per question", flush=True)
 
 
-def main(run: Path | None, smoke: bool = False, frozen: bool = False) -> None:
+def main(run: Path | None, smoke=False, frozen=False, lora_run_2=False) -> None:
     sets = test_sets()
     if frozen:
         sets = {name: sets[name] for name in FROZEN_SETS}
         out, model = FROZEN / "test", DecisionModel.load(MODEL_DIR)
+    elif lora_run_2:
+        sets = {name: sets[name] for name in LORA_RUN_2_SETS}
+        out, model = LORA_RUN_2 / "test", load_lora(LORA_RUN_2 / "best.pt")
     else:
         out, model = run / ("test_smoke" if smoke else "test"), load_run(run / "chosen.pt")
     out.mkdir(parents=True, exist_ok=True)
@@ -137,4 +153,10 @@ def main(run: Path | None, smoke: bool = False, frozen: bool = False) -> None:
 
 if __name__ == "__main__":
     paths = [arg for arg in sys.argv[1:] if not arg.startswith("--")]
-    main(Path(paths[0]) if paths else None, "--smoke" in sys.argv, "--frozen" in sys.argv)
+    flags = sys.argv[1:]
+    main(
+        Path(paths[0]) if paths else None,
+        "--smoke" in flags,
+        "--frozen" in flags,
+        "--lora-run-2" in flags,
+    )
