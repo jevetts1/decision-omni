@@ -276,7 +276,7 @@ The user's order (2026-11-01): once the mixed model gives good results, build so
 A desktop harness that uses the model by prompt. Design: decisions table, Harness (the turn loop) and Harness build (serving, questions, acting, the recorder). The session logs also give milestone 6 real partial speech with known outcomes.
 
 - [x] Microphone (`harness/audio.py`): the default input at 16 kHz mono (macOS converts from the MacBook mic's 48 kHz), 512-sample blocks (32 ms) copied into a queue by the driver's callback, so the driver never waits on the harness. Mic check, 10 s while mix 1 trained: 312 blocks, no driver warnings; the fan's floor −43.9 dB against −36.0 dB for the loudest tenth of blocks (the user talking), about 8 dB apart, so loudness alone can't find speech while training runs. Record harness takes after training, with a few fan takes on purpose.
-- [ ] Hand-switched turns and session recorder, CPU only: the user starts and stops a turn with a global hotkey of their choice (`harness/turns.py --hotkey`, pynput's format; default a tap of right Shift on its own (the user, 2026-11-09), which types nothing in the app in front; combinations such as ⌃⌘M also work; not Enter, which they type all the time), with the mic open only during a turn; each turn's audio saved, then with a desktop snapshot. The hotkey needs the terminal to have Accessibility permission, and the app in front sees it too. Turns done 2026-11-09 (`harness/hotkey.py`, `harness/turns.py`): the user recorded two turns (2.43 s and 3.90 s) to `data/harness/turns/`; the desktop snapshot is next.
+- [x] Hand-switched turns and session recorder, CPU only: the user starts and stops a turn with a global hotkey of their choice (`harness/turns.py --hotkey`, pynput's format; default a tap of right Shift on its own (the user, 2026-11-09), which types nothing in the app in front; combinations such as ⌃⌘M also work; not Enter, which they type all the time), with the mic open only during a turn; each turn's audio saved, then with a desktop snapshot. The hotkey needs the terminal to have Accessibility permission, and the app in front sees it too. Turns done 2026-11-09 (`harness/hotkey.py`, `harness/turns.py`): the user recorded two turns (2.43 s and 3.90 s) to `data/harness/turns/`. Desktop snapshot done 2026-11-09: read as the turn starts, while the mic records (0.47 s), and saved raw as `<start time>.json` beside the WAV; a failed read saves the turn with no snapshot. The rest of the recorder (questions, answers, what the user did next) comes with the model server.
 - [ ] Actions: the list of desktop actions and the code that runs each (`open -a`, osascript), each marked reversible or not, tested by calling every action directly.
 - [ ] Harness development set: new takes recorded with `data/own/record.py`, each with a desktop snapshot.
 - [ ] Model server, with mix 1: move `load_run` from `experiments/mix/turn_devel.py` into `model/`, the server with sessions, both question formats on the development set, then the whole loop, confirming before each action.
@@ -293,6 +293,7 @@ The project's most likely novel contribution (`research.md`, Novelty, rechecked 
 
 ## Later (order not fixed)
 
+- Screenshots with each harness turn (the user, 2026-11-09: do later). The turn recorder saves only the raw desktop snapshot, since the model reads the desktop as text. `data/desktop/collect.py`, run in the background, already gives many snapshot and screenshot pairs, but they are narrow: mostly the terminal and Safari.
 - Correction data ("open Slack, no, Spotify"): scripted, recorded or synthesised. Audio2Tool's self-corrected tier (4,292 clips) is a start.
 - Widened NISQA probe (optional since LoRA; agreed 2026-10-31): frozen-body vectors for NISQA's training and validation clips at the encoder, after the projection and at layers 20 and 36; linear readouts to MOS, each rating and, on single-distortion clips, the exact SNR, band-pass cut-off and packet-loss rate; λ chosen on validation, scored on the 712 test clips. It shows where quality information sits.
 - Decision benchmarks (the user's suggestion): Decision Index (`research.md`, Jev; live version 0.4.1, text only, called with a Jev-format request, so ours plugs in), once the mixed model exists. Before running it: the A–Z cap scores BANKING77 and CLINC150 as wrong, and When2Call is in its suite, so check which split it uses before training on When2Call.
@@ -316,8 +317,8 @@ Handoff, 2026-11-09. Branch `milestone-4-mix` (no remote). Read `AGENTS.md` firs
 Milestone 4 is done: both mixed runs are trained, chosen and tested, and rules A, B and C are read (milestone 4 status). Mix 1 is the harness model. Nothing is running.
 
 Steps, in order (milestone 5):
-1. **Session recorder**: a desktop snapshot saved with each turn's audio (hand-switched turns are done).
-2. **Actions**, then the **harness development set**, then the **model server** with sessions, then **streaming**.
+1. **Actions**: the list of desktop actions and the code that runs each, each marked reversible or not (milestone 5). Hand-switched turns and the desktop snapshot are done.
+2. The **harness development set**, then the **model server** with sessions, then **streaming**.
 
 Left over from milestone 4, not blocking the harness:
 - `download_data.sh`: add Audio2Tool, When2Call, CREMA-D, RAVDESS and RAVDESS's S1 Table.

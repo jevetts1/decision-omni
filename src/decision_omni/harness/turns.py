@@ -4,43 +4,78 @@ The mic is open only during a turn. While the main loop waits for the second pre
 keeps putting blocks in the microphone's queue; once the mic is closed, the queue holds the whole
 turn. Streaming will replace the second press with the model's own "finished?".
 
-Run from the repo root. The default hotkey is a tap of right Shift on its own; any other hotkey
-in pynput's format works (see `hotkey.py`):
+The desktop is read as the turn starts, while the mic records: what is on screen when the user
+starts speaking is what they refer to, and the read (about 0.5 s) then delays nothing. The raw
+snapshot is saved, not the prompt text, so `data/desktop/state.py` can change and be rerun.
+
+Run from the repo root, in a terminal with Accessibility permission (window titles and the
+hotkey) and permission to control Safari (its tabs). The default hotkey is a tap of right Shift
+on its own; any other hotkey in pynput's format works (see `hotkey.py`):
 
     python -m decision_omni.harness.turns [--hotkey "<ctrl>+<cmd>+m"]
 
-Each turn is saved to data/harness/turns/, named by the time it's saved. Ctrl+C in the terminal
-stops it; a turn in progress is not saved.
+Each turn is saved to data/harness/turns/ as a WAV and a JSON, both named by the turn's start
+time. Ctrl+C in the terminal stops it; a turn in progress is not saved.
 """
 
 import argparse
+import json
 import queue
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 
+from ..data.desktop.capture import snapshot_desktop
 from .audio import SAMPLE_RATE, Microphone, join_blocks
 from .hotkey import DEFAULT_HOTKEY, can_read_keys, listen_for
 
 TURNS_DIR = Path("data/harness/turns")
 
 
-def record_turn(presses: queue.Queue) -> tuple[np.ndarray, float]:
-    """Wait for a press, record until the next one; the audio and the seconds between presses."""
+@dataclass
+class Turn:
+    started: datetime  # clock time of the first press
+    seconds_between_presses: float
+    audio: np.ndarray  # [samples] float32 at 16 kHz
+    snapshot: dict | None  # raw, from `snapshot_desktop`; None if reading the desktop failed
+
+
+def take_snapshot() -> dict | None:
+    """The raw desktop snapshot, or None if reading it failed, so the turn is still saved."""
+    try:
+        return snapshot_desktop()
+    except RuntimeError as error:
+        print(f"  desktop snapshot failed: {error}")
+        return None
+
+
+def record_turn(presses: queue.Queue) -> Turn:
+    """Wait for a press, then record until the next one, reading the desktop as the turn starts."""
     start = presses.get()
+    started = datetime.now()
     with Microphone() as mic:
         print("  listening...")
+        snapshot = take_snapshot()  # a stop press during it waits in the queue with its time
         stop = presses.get()
-    return join_blocks(mic.blocks), stop - start
+    return Turn(started, stop - start, join_blocks(mic.blocks), snapshot)
 
 
-def save_turn(audio: np.ndarray, folder: Path = TURNS_DIR) -> Path:
-    """Write the turn as a 16 kHz WAV named by the time it's saved."""
+def save_turn(turn: Turn, folder: Path = TURNS_DIR) -> Path:
+    """Write the audio as a 16 kHz WAV and the rest as a JSON beside it; returns the JSON's path."""
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{datetime.now():%Y%m%d-%H%M%S}.wav"
-    sf.write(path, audio, SAMPLE_RATE)
+    stem = f"{turn.started:%Y%m%d-%H%M%S}"
+    sf.write(folder / f"{stem}.wav", turn.audio, SAMPLE_RATE)
+    record = {
+        "started": turn.started.isoformat(timespec="seconds"),
+        "seconds_between_presses": round(turn.seconds_between_presses, 3),
+        "audio": f"{stem}.wav",
+        "snapshot": turn.snapshot,
+    }
+    path = folder / f"{stem}.json"
+    path.write_text(json.dumps(record, indent=2, ensure_ascii=False))
     return path
 
 
@@ -55,11 +90,13 @@ def main(hotkey: str = DEFAULT_HOTKEY) -> None:
     print(f"Press {hotkey} to start a turn and again to stop it. Ctrl+C quits.")
     try:
         while True:
-            audio, between = record_turn(presses)
-            path = save_turn(audio)
+            turn = record_turn(presses)
+            path = save_turn(turn)
+            front = turn.snapshot["focused_app"] if turn.snapshot else "no snapshot"
             print(
-                f"  {between:.2f} s between presses, {len(audio) / SAMPLE_RATE:.2f} s of audio,"
-                f" saved {path}"
+                f"  {turn.seconds_between_presses:.2f} s between presses,"
+                f" {len(turn.audio) / SAMPLE_RATE:.2f} s of audio, front app: {front},"
+                f" saved {path.with_suffix('')}.wav and .json"
             )
     except KeyboardInterrupt:
         print()
