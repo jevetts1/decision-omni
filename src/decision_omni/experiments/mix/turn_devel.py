@@ -30,28 +30,16 @@ import torch
 from transformers import WhisperFeatureExtractor
 
 from ...model.decision_model import load_audio
+from ...model.run import load_run
 from ...tools.metrics import auc
-from ..choice.train_lora import load_trainable
 from ..turn.cut_probe import scores
 from ..turn.smart_turn import SECONDS, build_session, p_complete
 from .inputs import audio_file
-from .train import OUT, forward, mix_model
+from .train import OUT, forward
 
 DEVEL = Path("data/smart_turn/questions/devel.jsonl")
 BANDS = 5
 SMART_TURN_SCORES = Path("artifacts/smart_turn/devel.jsonl")
-
-
-def load_run(path: Path):
-    """The model with a run's LoRA and heads, and its fitted temperatures if the file has them
-    (a devel check's checkpoint doesn't)."""
-    model, _ = mix_model()
-    saved = torch.load(path)
-    load_trainable(model, saved["trainable"])
-    for kind, temperature in saved.get("temperatures", {}).items():
-        model.heads[kind].temperature.fill_(temperature)
-    model.requires_grad_(False)
-    return model
 
 
 def devel_rows(limit: int | None = None) -> list[dict]:

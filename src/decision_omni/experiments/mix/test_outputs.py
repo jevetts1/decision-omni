@@ -45,12 +45,12 @@ from pathlib import Path
 import torch
 
 from ...model.decision_model import DecisionModel
+from ...model.run import load_run
 from ...model.schema import MAX_CHOICE_OPTIONS
 from ..choice.cache import MODEL_DIR, question_set
 from ..choice.train_lora import load_lora
 from . import mix
 from .train import forward
-from .turn_devel import load_run
 
 SLURP_SETS = ["test", "test_renamed", "test_kind", "iot", "devel_check"]
 FILES = {  # set: question file under data/
